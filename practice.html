@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>수강신청 연습장</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;background:#fff;color:#333;font-size:13px}
+header{background:#b1435c;color:#fff;padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header b{font-size:17px}header span{opacity:.85}
+main{padding:14px 16px;max-width:1280px;margin:auto}
+h2{font-size:14px;border-left:4px solid #b1435c;padding-left:8px;margin:20px 0 8px}
+h2 span{font-size:12px}#sum{color:#b1435c}
+.title{display:flex;gap:16px;align-items:center;font-size:20px;font-weight:700}
+#timer{color:#b1435c;font-variant-numeric:tabular-nums}
+.bar{border:1px solid #444;padding:8px;margin-top:10px;font-size:12px;display:grid;gap:8px}
+.line{display:flex;gap:8px 24px;flex-wrap:wrap;align-items:center}
+.line label{font-weight:700;display:flex;gap:8px;align-items:center}
+.line select{width:180px;background:#eee;color:#888}
+.sp{flex:1}
+button{font:inherit;cursor:pointer;border:1px solid #888;background:#fff;padding:6px 12px;border-radius:3px}
+button.p{background:#b1435c;border-color:#b1435c;color:#fff}
+button.d{background:#555;border-color:#555;color:#fff;cursor:default}
+td button,h2 button{padding:2px 8px;font-size:12px}
+button:disabled{opacity:.4;cursor:default}
+#search{border:0;color:#fff;background:#b1435c;padding:9px 14px}
+#search:disabled{background:#aaa;opacity:1;cursor:not-allowed}
+input,select{font:inherit;padding:5px;border:1px solid #bbb;border-radius:3px}
+.wrap{overflow-x:auto}
+.main{min-height:190px;border:1px solid #ddd}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th,td{border:1px solid #ddd;padding:5px 8px;text-align:center;white-space:nowrap}
+th{background:#f5f5f5}
+td.l{text-align:left}
+.empty{color:#888;padding:60px}
+.ov{position:fixed;inset:0;background:#0003;display:none;align-items:center;justify-content:center;padding:12px;z-index:9}
+.ov.on{display:flex}
+.box{background:#fff;width:min(460px,100%);max-height:90vh;overflow:auto;border:3px solid #555;text-align:center}
+.box.w{width:min(600px,100%)}
+.in{padding:20px}
+.box h3{margin:0 0 12px;font-size:18px}
+.hd{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #eee;font-weight:700;min-height:44px}
+.hd button{border:0;font-size:18px;padding:0 6px}
+.ft{display:flex;gap:12px;justify-content:flex-end;background:#f5f5f5;padding:8px 24px}
+.ic{font-size:40px;line-height:1;color:#b1435c;margin:4px 0 14px}.ic.bad{color:#c4c4c4}
+.pre{white-space:pre-line;line-height:1.6}
+.row{display:flex;gap:8px;justify-content:center;margin-top:14px;flex-wrap:wrap}
+.cap{display:grid;grid-template-columns:1fr 1fr;gap:16px;text-align:left;padding:14px}
+.cap b{display:block;border-left:6px solid #b1435c;padding-left:8px;min-height:28px;line-height:28px}
+.cap b button{padding:3px 8px}
+.cap input{width:100%;margin-top:6px}
+#info{color:#d33;font-size:12px;min-height:16px;display:block}
+.note{text-align:left;padding:14px;margin:0}
+canvas{display:block;margin-top:6px}
+.prog{height:8px;background:#e9e7e7;border-radius:4px;overflow:hidden;margin:18px 0}.prog i{display:block;height:100%;width:0;background:#b1435c;transition:width .3s}
+.big{color:#1a9c4a;font-size:20px;font-weight:700}
+.pt{color:#b1435c;font-weight:700}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stats b{display:block;font-size:20px;color:#b1435c}
+details{margin-top:24px;border:1px solid #ddd;padding:10px}
+summary{cursor:pointer;font-weight:700}
+.form{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0;align-items:center}
+</style>
+</head>
+<body>
+<header><b>수강신청 연습장</b><span>연습용 · 실제 수강신청과 연결되지 않습니다</span></header>
+<main>
+<div class="title">수강신청 연습 <span id="timer">00:00</span></div>
+<div class="bar">
+  <div class="line"><label>조직 분류 <select disabled><option></option></select></label><label>년도/학기 <select disabled><option></option></select></label></div>
+  <div class="line"><label>주전공(교직) <select disabled><option>주전공</option></select></label><label>복수전공(교직) <select disabled><option>없음</option></select></label></div>
+  <div class="line"><label>검색구분 <select disabled><option>주전공검색</option></select></label><label>주전공 <select disabled><option>학부</option></select></label>
+    <span class="sp"></span>
+    <button class="p" id="start">재시작</button>
+    <button id="search" disabled>검색</button>
+  </div>
+</div>
+<h2>수강 대상 교과목</h2>
+<div class="wrap main"><table><thead><tr><th>순번</th><th>신청</th><th>학수번호</th><th>분반</th><th>개설학과</th><th>교과목명</th><th>수업계획서</th><th>강의언어</th><th>학점/이론/실습</th><th>이수</th><th>학년</th><th>시간표</th><th>인원보기</th></tr></thead><tbody id="list"></tbody></table></div>
+<h2>수강 신청 내역 <button class="p" id="reload">재조회</button> <span>수강 가능 학점: 21 / </span><span id="sum"></span></h2>
+<div class="wrap main"><table><thead><tr><th>순번</th><th>삭제</th><th>학수번호</th><th>분반</th><th>개설학과</th><th>교과목명</th><th>수업계획서</th><th>강의언어</th><th>학점/이론/실습</th><th>이수</th><th>재수강</th><th>시간표</th><th>인원보기</th></tr></thead><tbody id="mine"></tbody></table></div>
+<p id="best"></p>
+<details><summary>연습 설정 · 과목 바꾸기</summary>
+  <div class="form">
+    <label>대기열 <select id="wait"><option value="auto" selected>실제처럼 (검색이 늦을수록 길어짐)</option><option value="0">없음</option><option value="3">3초</option><option value="5">5초</option><option value="10">10초</option></select></label>
+    <label>경쟁 강도 <select id="level"><option value="1.6">여유</option><option value="1" selected>보통 (실제 연습과 같음)</option><option value="0.6">치열</option><option value="99">마감 없음 (모두 신청됨)</option></select></label>
+    <label><input type="checkbox" id="open"> 5초 카운트다운 후 오픈</label>
+  </div>
+  <div class="form">
+    <input id="c1" placeholder="학수번호" size="8"><input id="c2" placeholder="분반" size="4"><input id="c6" placeholder="개설학과" size="14"><input id="c3" placeholder="교과목명"><input id="c7" placeholder="시간표" size="16">
+    <select id="c4"><option value="1">1학점</option><option value="2">2학점</option><option value="3" selected>3학점</option></select>
+    <select id="c5"><option value="1">전공 (40초 마감)</option><option value="2" selected>교양 (18초 마감)</option><option value="3">인기 교양 (14초 마감)</option></select>
+    <button id="add">과목 추가</button>
+  </div>
+  <div id="edit"></div>
+</details>
+</main>
+<div class="ov" id="ov"><div class="box" id="box" role="dialog" aria-modal="true"></div></div>
+<script>
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let courses=store.get('honey.practice1',[
+ {no:'012013',cls:'002',dept:'콘텐츠소프트웨어학과',name:'실시간컴퓨터그래픽스',cr:3,pop:1,time:'화목 13:30-15:00',kind:'전필',year:2},
+ {no:'009993',cls:'001',dept:'콘텐츠소프트웨어학과',name:'SW설계기초(산학프로젝트입문)',cr:3,pop:1,time:'화목 15:00-16:30',kind:'전필',year:2},
+ {no:'011495',cls:'001',dept:'사이버국방학과',name:'알고리즘및실습',cr:3,pop:1,time:'수 10:00-12:00',kind:'전필',year:2},
+ {no:'001725',cls:'001',dept:'콘텐츠소프트웨어학과',name:'선형대수',cr:3,pop:1,time:'화목 12:00-13:30',kind:'전기',year:1},
+ {no:'012151',cls:'001',dept:'대양휴머니티칼리지',name:'창업과기업가정신',cr:1,pop:2,time:'수 13:30-15:00',kind:'공필',year:2,free:true},
+ {no:'011316',cls:'001',dept:'대양휴머니티칼리지',name:'융합예술의이해',cr:3,pop:2,time:'화 09:00-12:00',kind:'균필',year:2},
+ {no:'011312',cls:'001',dept:'대양휴머니티칼리지',name:'경영학',cr:3,pop:2,time:'온라인 (시험 목 18:00-19:00)',kind:'균필',year:2},
+ {no:'004763',cls:'001',dept:'대양휴머니티칼리지',name:'과학사',cr:3,pop:2,time:'온라인',kind:'교선',year:1}]);
+
+const MAX=21;                       // 수강 가능 학점 (직전 학기 평점 3.5 이상)
+const LIMIT=300;                    // 5분이 지나면 자동 종료
+const CLOSE=[0,40,18.4,13.8];       // 마감 시각(초): 전공 / 교양 / 인기 교양
+// S: 진행 중인 연습. done=신청된 과목, failed=여석 없던 과목, shown=화면에 갱신된 신청 내역
+let S=null,running=false,timers=[];
+const now=()=>performance.now();
+const elapsed=()=>(now()-S.t0)/1000;
+const later=(f,ms)=>timers.push(setTimeout(f,ms));
+const clearAll=()=>{timers.forEach(clearTimeout);timers=[]};
+const isOpen=()=>$('ov').classList.contains('on');
+
+function modal(html,wide){$('box').className=wide?'box w':'box';$('box').innerHTML=html;$('ov').classList.add('on')}
+function close(){$('ov').classList.remove('on');$('box').innerHTML=''}
+function ask(msg,{desc='',bad=false,yes,no}={}){
+  modal(`<div class="hd"></div><div class="in"><div class="ic ${bad?'bad':''}">${bad?'⚠':'✔'}</div><p>${msg}</p>${desc?`<p class="pre">${desc}</p>`:''}</div>
+  <div class="ft">${no?'<button id="n">취소</button>':''}<button class="p" id="y">확인</button></div>`);
+  $('y').onclick=()=>{close();yes&&yes()};
+  if(no)$('n').onclick=()=>{close();no()};
+}
+
+/* 1. 시작 창 → 연습 시작 */
+function openStart(){
+  const sum=courses.reduce((a,c)=>a+cost(c),0);
+  modal(`<div class="hd">수강 신청 연습 시작<button id="x" aria-label="닫기">×</button></div><div class="in">
+  <div style="display:flex;justify-content:space-between;margin-bottom:8px"><span>수강신청 연습 과목 리스트</span><span><b class="pt">${sum}</b> 학점</span></div>
+  <div class="wrap"><table><thead><tr><th>학수번호</th><th>분반</th><th>개설학과</th><th>과목명</th></tr></thead><tbody>${courses.map(c=>`<tr><td>${esc(c.no)}</td><td>${esc(c.cls)}</td><td>${esc(c.dept)||'-'}</td><td>${esc(c.name)}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">선택된 과목이 없습니다.</td></tr>'}</tbody></table></div>
+  <p style="color:#777">과목은 화면 아래 "연습 설정 · 과목 바꾸기"에서 바꿀 수 있습니다.</p></div>
+  <div class="ft"><button class="p" id="go" ${courses.length?'':'disabled'}>시작하기</button></div>`,true);
+  $('x').onclick=close;$('go').onclick=start;
+}
+function start(){
+  close();clearAll();running=true;S=null;render();
+  if(!$('open').checked)return begin();
+  let n=5;
+  (function count(){
+    if(n===0)return begin();
+    modal(`<div class="in"><h3>수강신청 오픈까지</h3><div class="big" style="font-size:48px">${n--}</div></div>`);
+    later(count,1000);
+  })();
+}
+function begin(){
+  close();
+  S={t0:now(),searchAt:null,clicked:0,ready:false,done:new Map(),failed:new Set(),shown:[],codeTimes:[],lost:0,applyAt:0};
+  tick();render();
+}
+function tick(){
+  if(!S)return;
+  const t=elapsed();
+  if(t>=LIMIT){
+    clearAll();
+    return ask('5분이 지나 수강신청 연습이 자동으로 종료되었습니다.',{bad:true,yes:finish});
+  }
+  const s=Math.floor(t);
+  $('timer').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+  later(tick,100);
+}
+
+/* 2. 검색 → 접속 대기열 → 과목 표 */
+function search(){
+  if(!S||isOpen())return;
+  const t=elapsed();
+  S.searchAt??=t;
+  S.clicked=t>10?5:t;               // 늦게 누를수록 앞사람이 많다 (최대 5초분)
+  queue();
+}
+function queue(){
+  const mode=$('wait').value;
+  S.ready=false;render();
+  const done=()=>{close();S.ready=true;S.shown=[...S.done.keys()];render()};
+  if(mode==='0')return done();
+  const line=Math.floor(S.clicked/.2)*100+124;
+  const sec=mode==='auto'?Math.ceil(line/79*.2):+mode;
+  const ahead=mode==='auto'?line:sec*395;
+  let left=sec,behind=1;
+  modal(`<div class="in"><h3>서비스 <span class="pt">접속대기 중</span>입니다.</h3><p>예상대기시간: <b class="pt" id="left" style="font-size:20px">${sec}</b>초</p><div class="prog"><i id="pg"></i></div>
+  <p style="line-height:1.7">고객님 앞에 <span class="big" id="ah">${ahead}</span>명, 뒤에 <span class="big" id="bh">1</span>명의 대기자가 있습니다.<br>현재 접속 사용자가 많아 대기 중이며, 잠시만 기다리시면 서비스로 자동 접속 됩니다.</p>
+  <div class="row"><button id="stop">× 중지</button></div><p style="color:#777">재 접속하시면 대기시간이 더 길어집니다.</p></div>`);
+  let alive=true;
+  $('stop').onclick=()=>{alive=false;close()};   // 표가 빈 채로 돌아간다. 다시 검색해야 한다
+  later(function step(){
+    if(!alive)return;
+    if(--left<=0)return done();
+    behind+=95+Math.floor(Math.random()*40);
+    $('left').textContent=left;$('ah').textContent=Math.round(ahead*left/sec);$('bh').textContent=behind;
+    $('pg').style.width=(1-left/sec)*100+'%';
+    later(step,1000);
+  },1000);
+}
+
+/* 3. 신청 → 코드 입력 → 확인 → 결과 */
+function apply(i){
+  if(!S||!S.ready||isOpen())return;
+  S.applyAt=now();
+  let code='';
+  modal(`<div class="hd">매크로방지 코드입력 (Anti-macro code input)<button id="x" aria-label="닫기">×</button></div>
+  <div class="cap"><div><b>생성된 코드 <button class="p" id="re" tabindex="-1">재생성</button></b><canvas id="cv" width="105" height="50"></canvas></div>
+  <div><b>생성된 코드 입력</b><input id="code" inputmode="numeric" autocomplete="off" placeholder="코드를 입력하세요" aria-label="코드 입력"><span id="info"></span></div></div>
+  <p class="note">※ 코드가 표시되지 않는 경우 잠시 기다리거나 매크로 방지 코드 입력 창을 닫고 새로 열어 주세요.</p>
+  <div class="ft"><button id="ok">코드입력</button><button id="cancel">닫기</button></div>`);
+  const draw=()=>{
+    code=String(1000+Math.floor(Math.random()*9000));
+    const show=code;
+    later(()=>{
+      const cv=$('cv');if(!cv||show!==code)return;
+      const x=cv.getContext('2d'),g=x.createLinearGradient(0,0,105,0);
+      g.addColorStop(0,'#4a4a4a');g.addColorStop(1,'#bcbcbc');x.fillStyle=g;x.fillRect(0,0,105,50);
+      x.font='bold 30px "Arial Black",Arial,sans-serif';x.fillStyle='#000';x.textAlign='center';x.textBaseline='middle';x.fillText(code,52,26);
+    },150);
+  };
+  const submit=()=>{
+    const ok=$('code').value===code;
+    S.codeTimes.push((now()-S.applyAt)/1000);
+    // 코드가 틀려도 이 창에서는 알려 주지 않는다. 신청 확인을 누른 뒤에야 드러난다
+    ask('선택한 과목을 수강신청 하시겠습니까?',{desc:'교과목명(CourseTitle): '+esc(courses[i].name),yes:()=>request(i,ok),no:lose});
+  };
+  draw();
+  $('re').onclick=draw;$('ok').onclick=submit;
+  $('cancel').onclick=$('x').onclick=()=>{close();lose()};
+  $('code').oninput=e=>{
+    let v=e.target.value,m='';
+    if(/\D/.test(v)){m='0~9까지의 숫자만 입력해주세요';v=v.replace(/\D/g,'')}
+    if(v.length>4){m='4자리까지 입력 가능합니다';v=v.slice(0,4)}
+    e.target.value=v;$('info').textContent=m;
+  };
+  // 코드입력은 마우스로 눌러야만 넘어간다
+  $('code').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
+  $('ok').onkeydown=e=>{if(e.key==='Enter'||e.key===' ')e.preventDefault()};
+}
+const lose=()=>{S.lost+=(now()-S.applyAt)/1000};   // 신청으로 이어지지 않은 시간 → 정확도 감점
+const cost=c=>c.free?0:c.cr;          // 창업과기업가정신은 신청학점 제한에서 빠진다
+const total=()=>[...S.done.keys()].reduce((a,i)=>a+cost(courses[i]),0);
+function request(i,codeOk){
+  const c=courses[i],fail=(m,wasted)=>{if(wasted)lose();ask(m,{bad:true,yes:after})};
+  if(!codeOk)return fail('입력하신 코드가 일치하지 않습니다',true);
+  if(S.failed.has(i))return fail('수강 여석이 없습니다!',true);
+  if(S.done.has(i))return fail('이미 수강신청 된 과목입니다!',true);
+  if(total()+cost(c)>MAX){S.failed.add(i);return fail('수강 가능 학점(21)을 초과했습니다.')}
+  if(elapsed()>=CLOSE[c.pop]*$('level').value){S.failed.add(i);return fail('수강 여석이 없습니다!')}
+  S.done.set(i,elapsed());
+  ask('과목이 신청 되었습니다. 수강신청내역을 재조회 하시겠습니까?',{
+    desc:'※ 취소를 선택하실 경우 [수강신청내역]이 갱신되지 않습니다.\n\n취소한 경우 수강신청을 모두 마친 뒤 반드시 [재조회]를 눌러 내역을 확인하세요. [수강신청내역]에 조회된 과목만 정상적으로 신청된 과목입니다.',
+    yes:()=>after()||queue(),       // 재조회를 고르면 대기열을 다시 거친다
+    no:after});
+}
+function after(){
+  if(!courses.every((_,i)=>S.done.has(i)||S.failed.has(i)))return false;
+  finish();return true;
+}
+
+/* 4. 결과 */
+function speedScore(sec){           // 과목당 7.5초를 중간(50점)으로 보는 로그정규분포
+  const z=Math.log(sec/7.5)/.3,t=1/(1+.2316419*Math.abs(z));
+  const tail=.3989423*Math.exp(-z*z/2)*t*(.3193815+t*(-.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));
+  return 100*(z>0?tail:1-tail);
+}
+function finish(){
+  clearAll();close();running=false;
+  $('timer').textContent='00:00';
+  if(!S||S.searchAt===null){S=null;return render()}   // 검색 전에 멈추면 기록하지 않는다
+  const sec=elapsed(),n=S.done.size,all=courses.length,tried=n+S.failed.size;
+  const acc=Math.max(0,Math.round((sec-2*S.lost)/Math.max(.001,sec-S.lost)*100));
+  const score=tried?Math.max(0,speedScore(sec/tried)-(acc>=50?5:0)):0;   // 실제 연습 점수도 만점이 95점이다
+  const code=S.codeTimes.length?S.codeTimes.reduce((a,b)=>a+b,0)/S.codeTimes.length:0;
+  const best=store.get('honey.practice.best1',null),win=score>=70;
+  if(n===all&&(!best||best.n!==all||sec<best.sec))store.set('honey.practice.best1',{n,sec});
+  const rows=courses.map((c,i)=>`<div>${esc(c.name)} : ${S.done.has(i)?'✅ '+S.done.get(i).toFixed(1)+'초':S.failed.has(i)?'❌ 여석 없음':'— 미신청'}</div>`).join('');
+  modal(`<div class="hd">수강신청 결과<button id="x" aria-label="닫기">×</button></div><div class="in">
+  <h3>수강 신청 ${win?'<span style="color:#1a9c4a">성공!</span>':'<span style="color:#d33">실패</span>'}</h3>
+  <div class="stats"><div>점수<b>${score.toFixed(1)}점</b></div><div>소요 시간<b>${sec.toFixed(0)}초</b></div>
+  <div>평균 매크로 방지 입력 속도<b>${code.toFixed(2)}초</b></div><div>검색 버튼 클릭 속도<b>${S.searchAt.toFixed(2)}초</b></div>
+  <div>정확도<b>${acc}%</b></div><div>신청된 과목<b>${n}/${all}</b></div></div>
+  <p style="color:#777">70점 이상이면 성공입니다.</p>${rows}
+  <div class="row"><button id="again">다시 하기</button><button class="p" id="x2">닫기</button></div></div>`);
+  $('again').onclick=openStart;$('x').onclick=$('x2').onclick=close;
+  S=null;render();
+}
+
+function render(){
+  const on=!!(S&&S.ready),empty='<tr><td class="empty" colspan="13">조회된 내역이 없습니다.</td></tr>';
+  const line=(i,k,btn,extra)=>{const c=courses[i];if(extra==='1')extra=c.year||1;return `<tr><td>${k+1}</td><td>${btn}</td><td>${esc(c.no)}</td><td>${esc(c.cls)}</td><td class="l">${esc(c.dept)}</td><td class="l">${esc(c.name)}</td><td><button class="d" tabindex="-1">수업계획서</button></td><td></td><td>${c.cr.toFixed(1)}/ ${c.cr} / 0</td><td>${esc(c.kind||(c.pop===1?'전필':'공필'))}</td><td>${extra}</td><td>${esc(c.time)}</td><td><button class="d" tabindex="-1">수강인원</button></td></tr>`};
+  const mine=on?S.shown:[],rest=on?courses.map((_,i)=>i).filter(i=>!mine.includes(i)):[];
+  $('list').innerHTML=rest.map((i,k)=>line(i,k,`<button class="p" data-a="${i}">신청</button>`,'1')).join('')||empty;
+  $('mine').innerHTML=mine.map((i,k)=>line(i,k,`<button class="p" data-d="${i}">삭제</button>`,'-')).join('')||empty;
+  $('sum').textContent=`신청 과목수: ${mine.length} / 신청 학점수: ${mine.reduce((a,i)=>a+cost(courses[i]),0)}`;
+  $('start').textContent=running?'연습 중지':'재시작';$('start').className=running?'':'p';
+  $('search').disabled=!S;
+  const b=store.get('honey.practice.best1',null);
+  $('best').textContent=b?`최고 기록: ${b.n}과목 올클 ${b.sec.toFixed(1)}초`:'';
+  $('edit').innerHTML=courses.map((c,i)=>`<div>${esc(c.no)}-${esc(c.cls)} ${esc(c.name)} (${c.cr}학점) <button data-r="${i}" ${running?'disabled':''}>빼기</button></div>`).join('');
+  for(const id of ['add','wait','level','open'])$(id).disabled=running;
+}
+document.addEventListener('click',e=>{
+  const d=e.target.dataset;
+  if(d.a!==undefined)apply(+d.a);
+  else if(d.d!==undefined)ask('삭제하시겠습니까?',{yes:()=>{S.done.delete(+d.d);queue()},no:()=>{}});
+  else if(d.r!==undefined){courses.splice(+d.r,1);store.set('honey.practice1',courses);render()}
+});
+$('start').onclick=()=>running?finish():openStart();
+$('search').onclick=search;
+$('reload').onclick=()=>{if(S&&S.ready&&!isOpen())queue()};
+$('add').onclick=()=>{
+  const v=id=>$(id).value.trim();
+  if(!v('c3'))return $('c3').focus();
+  courses.push({no:v('c1')||'000000',cls:v('c2')||'001',dept:v('c6'),name:v('c3'),cr:+v('c4'),pop:+v('c5'),time:v('c7')});
+  store.set('honey.practice1',courses);for(const id of ['c1','c2','c3','c6','c7'])$(id).value='';render();
+};
+render();openStart();
+</script>
+</body>
+</html>
