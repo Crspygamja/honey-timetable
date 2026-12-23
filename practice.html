@@ -77,6 +77,8 @@ summary{cursor:pointer;font-weight:700}
     <button id="search" disabled>검색</button>
   </div>
 </div>
+<h2>학수번호로 찾기</h2>
+<form class="form" id="find"><input id="f1" placeholder="학수번호 또는 과목명" size="20" autocomplete="off" aria-label="학수번호 또는 과목명"><input id="f2" placeholder="분반" size="5" inputmode="numeric" autocomplete="off" aria-label="분반"><button class="p" id="f3">조회</button><span id="f4"></span></form>
 <h2>수강 대상 교과목</h2>
 <div class="wrap main"><table><thead><tr><th>순번</th><th>신청</th><th>학수번호</th><th>분반</th><th>개설학과</th><th>교과목명</th><th>수업계획서</th><th>강의언어</th><th>학점/이론/실습</th><th>이수</th><th>학년</th><th>시간표</th><th>인원보기</th></tr></thead><tbody id="list"></tbody></table></div>
 <h2>수강 신청 내역 <button class="p" id="reload">재조회</button> <span>수강 가능 학점: 21 / </span><span id="sum"></span></h2>
@@ -85,7 +87,7 @@ summary{cursor:pointer;font-weight:700}
 <details><summary>연습 설정 · 과목 바꾸기</summary>
   <div class="form">
     <label>대기열 <select id="wait"><option value="auto" selected>실제처럼 (검색이 늦을수록 길어짐)</option><option value="0">없음</option><option value="3">3초</option><option value="5">5초</option><option value="10">10초</option></select></label>
-    <label>경쟁 강도 <select id="level"><option value="1.6">여유</option><option value="1" selected>보통 (실제 연습과 같음)</option><option value="0.6">치열</option><option value="99">마감 없음 (모두 신청됨)</option></select></label>
+    <label>경쟁 강도 <select id="level"><option value="1.6">여유</option><option value="1" selected>보통</option><option value="0.6">치열</option><option value="99">마감 없음 (모두 신청됨)</option></select></label>
     <label><input type="checkbox" id="open"> 5초 카운트다운 후 오픈</label>
   </div>
   <div class="form">
@@ -98,6 +100,7 @@ summary{cursor:pointer;font-weight:700}
 </details>
 </main>
 <div class="ov" id="ov"><div class="box" id="box" role="dialog" aria-modal="true"></div></div>
+<script src="data/courses.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
@@ -114,7 +117,7 @@ let courses=store.get('honey.practice1',[
 
 const MAX=21;                       // 수강 가능 학점 (직전 학기 평점 3.5 이상)
 const LIMIT=300;                    // 5분이 지나면 자동 종료
-const CLOSE=[0,40,18.4,13.8];       // 마감 시각(초): 전공 / 교양 / 인기 교양
+const CLOSE=[0,40,18.4,13.8,9999];       // 마감 시각(초): 전공 / 교양 / 인기 교양
 // S: 진행 중인 연습. done=신청된 과목, failed=여석 없던 과목, shown=화면에 갱신된 신청 내역
 let S=null,running=false,timers=[];
 const now=()=>performance.now();
@@ -143,7 +146,7 @@ function openStart(){
   $('x').onclick=close;$('go').onclick=start;
 }
 function start(){
-  close();clearAll();running=true;S=null;render();
+  close();courses=courses.filter(c=>!c.x);$('find').reset();$('f4').textContent='';clearAll();running=true;S=null;render();
   if(!$('open').checked)return begin();
   let n=5;
   (function count(){
@@ -152,9 +155,28 @@ function start(){
     later(count,1000);
   })();
 }
+// 학수번호(또는 과목명)와 분반으로 이번 학기 개설 과목을 찾아 목록 맨 위에 올린다
+const spans=s=>[...String(s).matchAll(/([월화수목금토]+)\s*(\d+):(\d+)\s*[-~–]\s*(\d+):(\d+)/g)].flatMap(m=>[...m[1]].map(d=>[d,m[2]*60+ +m[3],m[4]*60+ +m[5]]));
+const meet=(a,b)=>spans(a.time).some(x=>spans(b.time).some(y=>x[0]===y[0]&&x[1]<y[2]&&y[1]<x[2]));
+function find(e){
+  e.preventDefault();
+  const say=m=>$('f4').textContent=m,q=$('f1').value.replace(/\s/g,''),no=$('f2').value.trim();
+  if(!S||!S.ready)return say('시작한 뒤 검색 버튼을 먼저 눌러 주세요.');
+  if(isOpen())return;
+  if(q.length<2)return say('학수번호를 입력해 주세요.');
+  const code=/^[A-Za-z]?\d+$/.test(q)?q.toUpperCase().padStart(6,'0'):'',hits=[],mine='콘텐츠소프트웨어학과';
+  for(const [dept,list] of Object.entries(window.COURSES||{}))for(const [c,name,kind,,cr,year,secs] of list){
+    if(code?c!==code:!name.replace(/\s/g,'').includes(q))continue;
+    for(const [n,,,time,mode] of secs)if(!no||+no===+n)hits.push({no:c,cls:String(n).padStart(3,'0'),dept,name,cr,pop:4,time:time||mode||'',kind,year,free:c==='012151',x:true});
+  }
+  hits.sort((a,b)=>(b.dept===mine)-(a.dept===mine));
+  S.view=hits.slice(0,60).map(h=>{const i=courses.findIndex(c=>c.no===h.no&&c.cls===h.cls&&c.dept===h.dept);return i<0?courses.push(h)-1:i});
+  say(hits.length?`${hits.length}개 분반을 찾았습니다.${hits.length>60?' 60개만 표시합니다.':''}`:'조회된 과목이 없습니다.');
+  render();
+}
 function begin(){
   close();
-  S={t0:now(),searchAt:null,clicked:0,ready:false,done:new Map(),failed:new Set(),shown:[],codeTimes:[],lost:0,applyAt:0};
+  S={t0:now(),searchAt:null,clicked:0,ready:false,done:new Map(),failed:new Set(),shown:[],codeTimes:[],lost:0,applyAt:0,view:[]};
   tick();render();
 }
 function tick(){
@@ -248,6 +270,11 @@ function request(i,codeOk){
   if(!codeOk)return fail('입력하신 코드가 일치하지 않습니다',true);
   if(S.failed.has(i))return fail('수강 여석이 없습니다!',true);
   if(S.done.has(i))return fail('이미 수강신청 된 과목입니다!',true);
+  const twin=[...S.done.keys()].map(k=>courses[k]);
+  if(twin.some(k=>k.no===c.no))return fail('이미 수강신청 된 과목입니다!',true);
+  const hit=twin.find(k=>meet(k,c));
+  if(hit)return fail(`시간표가 중복됩니다. (${esc(hit.name)})`,true);
+  if(c.full){S.failed.add(i);return fail('수강 여석이 없습니다!')}
   if(total()+cost(c)>MAX){S.failed.add(i);return fail('수강 가능 학점(21)을 초과했습니다.')}
   if(elapsed()>=CLOSE[c.pop]*$('level').value){S.failed.add(i);return fail('수강 여석이 없습니다!')}
   S.done.set(i,elapsed());
@@ -257,7 +284,7 @@ function request(i,codeOk){
     no:after});
 }
 function after(){
-  if(!courses.every((_,i)=>S.done.has(i)||S.failed.has(i)))return false;
+  if(S.done.size<courses.filter(c=>!c.x).length)return false;   // 못 잡은 과목은 다른 분반으로 채울 수 있게 기다린다
   finish();return true;
 }
 
@@ -271,13 +298,13 @@ function finish(){
   clearAll();close();running=false;
   $('timer').textContent='00:00';
   if(!S||S.searchAt===null){S=null;return render()}   // 검색 전에 멈추면 기록하지 않는다
-  const sec=elapsed(),n=S.done.size,all=courses.length,tried=n+S.failed.size;
+  const sec=elapsed(),n=S.done.size,all=courses.filter(c=>!c.x).length,tried=n+S.failed.size;
   const acc=Math.max(0,Math.round((sec-2*S.lost)/Math.max(.001,sec-S.lost)*100));
   const score=tried?Math.max(0,speedScore(sec/tried)-(acc>=50?5:0)):0;   // 실제 연습 점수도 만점이 95점이다
   const code=S.codeTimes.length?S.codeTimes.reduce((a,b)=>a+b,0)/S.codeTimes.length:0;
   const best=store.get('honey.practice.best1',null),win=score>=70;
   if(n===all&&(!best||best.n!==all||sec<best.sec))store.set('honey.practice.best1',{n,sec});
-  const rows=courses.map((c,i)=>`<div>${esc(c.name)} : ${S.done.has(i)?'✅ '+S.done.get(i).toFixed(1)+'초':S.failed.has(i)?'❌ 여석 없음':'— 미신청'}</div>`).join('');
+  const rows=courses.map((c,i)=>c.x&&!S.done.has(i)?'':`<div>${esc(c.name)}${c.x?` (${esc(c.dept)} ${esc(c.cls)}분반)`:''} : ${S.done.has(i)?'✅ '+S.done.get(i).toFixed(1)+'초':S.failed.has(i)?'❌ 여석 없음':'— 미신청'}</div>`).join('');
   modal(`<div class="hd">수강신청 결과<button id="x" aria-label="닫기">×</button></div><div class="in">
   <h3>수강 신청 ${win?'<span style="color:#1a9c4a">성공!</span>':'<span style="color:#d33">실패</span>'}</h3>
   <div class="stats"><div>점수<b>${score.toFixed(1)}점</b></div><div>소요 시간<b>${sec.toFixed(0)}초</b></div>
@@ -286,13 +313,13 @@ function finish(){
   <p style="color:#777">70점 이상이면 성공입니다.</p>${rows}
   <div class="row"><button id="again">다시 하기</button><button class="p" id="x2">닫기</button></div></div>`);
   $('again').onclick=openStart;$('x').onclick=$('x2').onclick=close;
-  S=null;render();
+  S=null;courses=courses.filter(c=>!c.x);render();
 }
 
 function render(){
   const on=!!(S&&S.ready),empty='<tr><td class="empty" colspan="13">조회된 내역이 없습니다.</td></tr>';
   const line=(i,k,btn,extra)=>{const c=courses[i];if(extra==='1')extra=c.year||1;return `<tr><td>${k+1}</td><td>${btn}</td><td>${esc(c.no)}</td><td>${esc(c.cls)}</td><td class="l">${esc(c.dept)}</td><td class="l">${esc(c.name)}</td><td><button class="d" tabindex="-1">수업계획서</button></td><td></td><td>${c.cr.toFixed(1)}/ ${c.cr} / 0</td><td>${esc(c.kind||(c.pop===1?'전필':'공필'))}</td><td>${extra}</td><td>${esc(c.time)}</td><td><button class="d" tabindex="-1">수강인원</button></td></tr>`};
-  const mine=on?S.shown:[],rest=on?courses.map((_,i)=>i).filter(i=>!mine.includes(i)):[];
+  const mine=on?S.shown:[],rest=on?[...new Set([...S.view,...courses.keys()])].filter(i=>!mine.includes(i)&&(!courses[i].x||S.view.includes(i))):[];
   $('list').innerHTML=rest.map((i,k)=>line(i,k,`<button class="p" data-a="${i}">신청</button>`,'1')).join('')||empty;
   $('mine').innerHTML=mine.map((i,k)=>line(i,k,`<button class="p" data-d="${i}">삭제</button>`,'-')).join('')||empty;
   $('sum').textContent=`신청 과목수: ${mine.length} / 신청 학점수: ${mine.reduce((a,i)=>a+cost(courses[i]),0)}`;
@@ -300,7 +327,7 @@ function render(){
   $('search').disabled=!S;
   const b=store.get('honey.practice.best1',null);
   $('best').textContent=b?`최고 기록: ${b.n}과목 올클 ${b.sec.toFixed(1)}초`:'';
-  $('edit').innerHTML=courses.map((c,i)=>`<div>${esc(c.no)}-${esc(c.cls)} ${esc(c.name)} (${c.cr}학점) <button data-r="${i}" ${running?'disabled':''}>빼기</button></div>`).join('');
+  $('edit').innerHTML=courses.map((c,i)=>`<div>${esc(c.no)}-${esc(c.cls)} ${esc(c.name)} (${c.cr}학점) <label><input type="checkbox" data-f="${i}" ${c.full?'checked':''} ${running?'disabled':''}> 여석 없음</label> <button data-r="${i}" ${running?'disabled':''}>빼기</button></div>`).join('');
   for(const id of ['add','wait','level','open'])$(id).disabled=running;
 }
 document.addEventListener('click',e=>{
@@ -311,6 +338,8 @@ document.addEventListener('click',e=>{
 });
 $('start').onclick=()=>running?finish():openStart();
 $('search').onclick=search;
+$('find').onsubmit=find;
+$('edit').onchange=e=>{const i=e.target.dataset.f;if(i!==undefined){courses[i].full=e.target.checked;store.set('honey.practice1',courses)}};
 $('reload').onclick=()=>{if(S&&S.ready&&!isOpen())queue()};
 $('add').onclick=()=>{
   const v=id=>$(id).value.trim();
