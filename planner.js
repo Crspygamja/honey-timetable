@@ -51,7 +51,7 @@
 
   // 과목 이름을 다 말하지 않아도 알아들음: '공업수학' → 공업수학1, '서양철학' → 서양철학:쟁점과토론, '빅데이터' → 인공지능과빅데이터
   // 여럿이 맞으면 들어야 하는 과목, 담은 과목, 이번 학년 과목 순으로 고르고, 그래도 여럿이면 list로 돌려줘 물어봄
-  const PLAIN = /^(전공|교양|필수|선택|기초|균형|균필|과목|수업|강의|분반|시간표?|학점|온라인|인강|오전|오후|아침|저녁|점심|공강|나머지|남은|들어야|할|하는|것|거|들|배정|일괄|신청|학교|학기|학년|학과|과제|시험|팀플|발표|추천|요일|이번|다른|정도|하나|대학|실습|연습|이해|입문|개론)+$/;
+  const PLAIN = /^(모두|전부|모든|둘다|전공|교양|필수|선택|기초|균형|균필|과목|수업|강의|분반|시간표?|학점|온라인|인강|오전|오후|아침|저녁|점심|공강|나머지|남은|들어야|할|하는|것|거|들|배정|일괄|신청|학교|학기|학년|학과|과제|시험|팀플|발표|추천|요일|이번|다른|정도|하나|대학|실습|연습|이해|입문|개론)+$/;
   const TAIL = /(이랑|랑|하고|부터|까지|으로|로|을|를|은|는|이|가|도|만|과|와)$/, CALL = /넣|담|추가|들을|들어|듣|신청|할래|할게|빼|뺄|싫|제외|말고|수강|이수|마감|꽉|확정|고정|잡아/;
   function nick(part, courses, { need, picks, grade, no, redo }) {
     if (/교양|균필|온라인|영역|전공\s?(필수|선택|기초)|전필/.test(part)) return null;
@@ -153,7 +153,7 @@
       const redo = /재수강|재이수|다시\s?(듣|들을|들어|수강)/.test(part);
       if (redo && !found.length) {
         const q = /뭐|뭘|어떤|있나|없나|추천|알려|가능|\?/.test(part);
-        retake = !q && NO.test(part) ? 'no' : /모두|전부|다\s?(넣|담|들)/.test(part) ? 'all' : 'ask'; hits++; continue;
+        retake = !q && NO.test(part) ? 'no' : /모두|전부|다\s?(넣|담|들|할)/.test(part) ? 'all' : 'ask'; hits++; continue;
       }
       if (redo && !no) retake = 'add';
       for (const x of found) {
@@ -459,7 +459,7 @@
     const must = new Set([...c.must, ...c.lock]), required = new Set(need), wanted = new Set(want);
     const cost = x => x.free ? 0 : x.credit, req = x => x.type === '전공필수' && !c.again?.includes(x.id) ? x.credit : 0, sum = (list, f) => list.reduce((a, x) => a + f(x.course), 0); // free: 신청학점 제한에서 빠지는 과목
     const full = s => sum(s.picks, req) >= cap;
-    const rank = x => c.first?.includes(x.id) ? 3000 : must.has(x.id) ? 1000 : required.has(x.id) || wanted.has(x.id) ? 300 : (x.type === '교양' ? (x.balance ? 25 : 10) : 60) + x.credit * 5 - (grade && x.grade && x.grade !== grade && !x.sections.some(s => keep.includes(s.id)) ? 30 : 0);
+    const rank = x => c.first?.includes(x.id) ? 3000 : must.has(x.id) ? 1000 : required.has(x.id) || wanted.has(x.id) ? 300 : (x.type === '교양' ? (c.lib > 0 ? 80 : 10) + (x.balance ? 15 : 0) : 60) + x.credit * 5 - (grade && x.grade && x.grade !== grade && !x.sections.some(s => keep.includes(s.id)) ? 30 : 0);
     const web = x => c.online > 0 && x.type === '교양' && x.sections.some(s => s.online), order = x => web(x) && !must.has(x.id) ? 350 + (x.balance ? 5 : 0) + x.credit - (/^5/.test(x.code || '') ? 3 : 0) : rank(x);
     const list = courses.filter(x => !c.ban.includes(x.id) && !fixed.some(f => f.course.id === x.id)).sort((a, b) => order(b) - order(a));
     const taste = (x, vital) => {

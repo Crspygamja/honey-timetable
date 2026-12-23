@@ -904,7 +904,7 @@
       const said = key(r.text || ''), row = [...(s.result?.done || []), ...(s.result?.failed || [])].filter(x => said.includes(key(x.name))).sort((a, b) => b.name.length - a.name.length)[0], talk = againTalk();
       return { reply: row ? [`${josa(row.name, '은', '는')} 이번 학기에 안 열려요.`, talk[1], talk[1].length ? ['다시 들을 수 있는 다른 과목이에요.', ...talk[2]] : talk[2]] : talk };
     }
-    if (r.retake === 'all') { const list = canRetake().slice(0, AGAIN); if (!list.length) return { reply: againTalk() }; list.forEach(c => { add.push(c.id); cond.lock.push(c.id); }); }
+    if (r.retake === 'all') { const list = canRetake().slice(0, AGAIN); if (!list.length) return { reply: againTalk() }; list.forEach(c => { add.push(c.id); cond.lock.push(c.id); }); if (r.hits === 1) r = { ...r, retake: 'add', only: true }; }
     for (const id of [...new Set(add)]) {
       const t = taken().get(id), n = byId(id).name, no = msg => { notes.push(msg); out(id); add = add.filter(x => x !== id); };
       if (had(id) || t?.fail || (!t && !(r.retake === 'add' && !s.result))) continue;
@@ -1008,9 +1008,11 @@
     if (bareSave(r)) return [store(), []];
     const out = apply(r, from, note); return r.save ? [`${out[0]} ${store()}`, ...out.slice(1)] : out;
   }
+  // 재수강할 과목을 물은 바로 뒤의 '모두 넣기', '다 넣어줘'는 재수강 과목을 가리킴
+  const aim = t => s.log.filter(m => !m.me).at(-1)?.acts?.some(a => /^again:(\d|all)/.test(a.do)) && /^\s*(그거|그\s?과목들?)?\s*(둘\s?다|셋\s?다|모두|전부|다)\s*(다\s*)?(넣|담|추가|들을|들어|할래|할게|재수강|요?$)/.test(t) ? `재수강 ${t}` : t;
   // 해석기로 먼저 이해하고, 남은 말이 있으면 Claude에게 물어봄
   async function smart(text, from) {
-    const r = { ...P.understand(text, from.cond, from.ctx), text };
+    const r = { ...P.understand(aim(text), from.cond, from.ctx), text };
     const extra = r.miss.length ? await askClaude(text, r, from.ctx) : null;
     if (!extra) return [r, ''];
     const add = [...new Set([...r.add, ...extra.add])], cond = extra.cond; add.forEach(id => { cond.ban = cond.ban.filter(x => x !== id); if (!cond.lock.includes(id)) cond.lock.push(id); });
@@ -1051,7 +1053,7 @@
   const keyOf = r => JSON.stringify([r.cond, r.add, String(r.rest), r.plus, r.major, r.where, r.web, r.reset, r.ask, r.none, r.core, r.retake]);
   function react() { // 같은 뜻이 잠깐 유지되면 반영. 말이 이어지며 뜻이 바뀌면 말하기 전 상태에서 다시 계산함
     from ??= now(); if (asking || picksOne(`${heard} ${part}`) >= 0 || /일괄|배정/.test(`${heard} ${part}`)) return;
-    const r = { ...P.understand(P.settled(`${heard} ${part}`.trim()), from.cond, from.ctx), text: `${heard} ${part}` }, k = keyOf(r);
+    const r = { ...P.understand(P.settled(aim(`${heard} ${part}`.trim())), from.cond, from.ctx), text: `${heard} ${part}` }, k = keyOf(r);
     if (!r.hits || r.reset || r.ask || (r.major?.ask && r.hits === 1) || r.vague.length || (r.core === 'ask' && r.hits === 1) || (/ask|no/.test(r.retake) && r.hits === 1) || bareSave(r) || k === did) { clearTimeout(soon); soonKey = ''; return; }
     if (k === soonKey) return;
     clearTimeout(soon); soonKey = k;
