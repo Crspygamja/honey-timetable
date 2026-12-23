@@ -336,3 +336,6 @@ button.block{transition:transform .45s var(--spring)}button.block:hover{transfor
 @media(min-width:1000px) and (max-height:820px){.work{padding-block:14px}.courses .tabs button{min-height:36px}.condbox{margin-top:8px}.log{padding-block:10px 8px;gap:12px}.it p{font-size:17px}.it ul{font-size:15px;gap:2px;margin-top:5px}.composer .field{padding:4px}}
 @media(max-width:999px){.pair{grid-template-columns:minmax(0,1fr)}}
 body:has(#profile:not([hidden])) .bar>div{max-width:1248px}
+/* 추천을 볼 때 그대로인 과목은 흐리게, 바뀌는 과목만 또렷하게 */
+.thumb i.was{opacity:.28}
+#grid .was,#float .was{opacity:.42;transition:opacity .3s}#grid .was:hover,#float .was:hover{opacity:1}

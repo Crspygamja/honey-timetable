@@ -49,6 +49,32 @@
   const ADD = /넣|담|확정|고정|추가|들을|듣고|듣는|들어야|신청|잡아|픽스|채워|선택할|할래|할게/, LATER = /나중|미루|미룰|미뤄|다음\s*(학기|해|에)|안\s*들|안\s*넣|안\s*할/;
   const ASK = /뭐|뭔|무엇|무슨|어떤|어느|몇|알려|궁금|있어\s*$|있나/;
 
+  // 과목 이름을 다 말하지 않아도 알아들음: '공업수학' → 공업수학1, '서양철학' → 서양철학:쟁점과토론, '빅데이터' → 인공지능과빅데이터
+  // 여럿이 맞으면 들어야 하는 과목, 담은 과목, 이번 학년 과목 순으로 고르고, 그래도 여럿이면 list로 돌려줘 물어봄
+  const PLAIN = /^(전공|교양|필수|선택|기초|균형|균필|과목|수업|강의|분반|시간표?|학점|온라인|인강|오전|오후|아침|저녁|점심|공강|나머지|남은|들어야|할|하는|것|거|들|배정|일괄|신청|학교|학기|학년|학과|과제|시험|팀플|발표|추천|요일|이번|다른|정도|하나|대학|실습|연습|이해|입문|개론)+$/;
+  const TAIL = /(이랑|랑|하고|부터|까지|으로|로|을|를|은|는|이|가|도|만|과|와)$/, CALL = /넣|담|추가|들을|들어|듣|신청|할래|할게|빼|뺄|싫|제외|말고|수강|이수|마감|꽉|확정|고정|잡아/;
+  function nick(part, courses, { need, picks, grade, no, redo }) {
+    if (/교양|균필|온라인|영역|전공\s?(필수|선택|기초)|전필/.test(part)) return null;
+    const words = part.split(/\s+/).filter(Boolean), call = CALL.test(part);
+    for (let n = Math.min(3, words.length); n > 0; n--) for (let i = 0; i + n <= words.length; i++) {
+      const run = words.slice(i, i + n), raw = tight(run.join(''));
+      for (const w of new Set([raw, raw.replace(TAIL, '')])) {
+        if (w.length < 2 || PLAIN.test(w)) continue;
+        const hit = [], solo = n === 1 && i === 0 && /^(\S+)\s*(과목|수업|관련\s?과목)?\s*(하나|좀|도)?\s*(넣|담|추가|들을|듣고)/.test(words.slice(1).length ? `_ ${words.slice(1).join(' ')}` : ''); // '영어 넣어줘'처럼 그 말뿐이면 두 글자도 과목 이름으로 봄
+        for (const c of courses) {
+          const name = tight(c.name).replace(/^k-mooc:/, ''); if (!name.includes(w)) continue;
+          const near = name.replace(/\d+$/, '') === w || name.split(/:|및/)[0] === w, vital = need.includes(c.id), mine = c.sections.some(s => picks.includes(s.id));
+          if (!near && (!call || (w.length < 3 && !vital && !mine && !solo))) continue;
+          hit.push([c, (mine ? no ? 400 : 60 : 0) + (redo && c.taken ? 300 : 0) + (vital ? 100 : 0) + (c.other ? 0 : 40) + (near ? 30 : 0) + (grade && c.grade === grade ? 20 : 0) + (c.taken ? 0 : 10)]);
+        }
+        if (!hit.length) continue;
+        const top = Math.max(...hit.map(h => h[1])), list = hit.filter(h => h[1] === top).map(h => h[0]).filter((c, k, l) => l.findIndex(o => o.name === c.name) === k);
+        return { list, rest: [...words.slice(0, i), ...words.slice(i + n)].join(' '), said: run.join(' ').replace(TAIL, '') };
+      }
+    }
+    return null;
+  }
+
   // 말하는 도중에 바로 반영해도 되는 만큼만 돌려줌: 마지막 마디는 서술어가 나왔을 때만 포함
   const settled = text => {
     const at = [...String(text).matchAll(new RegExp(SPLIT, 'g'))].at(-1), cut = at ? at.index + at[0].length : 0;
@@ -57,14 +83,14 @@
 
   // cond를 바꾸지 않고 새 조건을 돌려줌. miss: 알아듣지 못한 말
   // req: 지금 권하는 전공필수, hints: 윤곽으로 보이는 과목 (id). add: 바로 담을 과목, only: 담는 말만 했는지, ask: 전공필수가 뭔지 물었는지
-  function understand(text, cond, { courses, picks = [], req = [], need = req, hints = [] }) { // need: 전공기초와 교양필수까지, 지금 들어야 하는 과목 모두
+  function understand(text, cond, { courses, picks = [], req = [], need = req, hints = [], grade = 0 }) { // need: 전공기초와 교양필수까지, 지금 들어야 하는 과목 모두
     const c = clone(cond), miss = [], names = [...courses].sort((a, b) => b.name.length - a.name.length), bare = x => tight(x.name.replace(/\(.*?\)/g, '').replace(/^K-MOOC:/i, '')) || tight(x.name); // '졸업작품(P/NP)'은 '졸업작품'으로도 알아들음
     const profs = [...new Set(courses.filter(x => !x.other).flatMap(x => x.sections.map(s => s.prof)).filter(p => p.length > 1))];
-    let hits = 0, web = 0, rest = 0, plus = 0, major = null, core = '', save = false, reset = false, go = false, ask = false, plain = 0, none = false, must = false, retake = ''; const add = [], from = {}; // from: 콕 집어 말한 개설 학과
+    let hits = 0, web = 0, rest = 0, plus = 0, major = null, core = '', save = false, reset = false, go = false, ask = false, plain = 0, none = false, must = false, retake = ''; const vague = []; const add = [], from = {}; // from: 콕 집어 말한 개설 학과
     text = digits(String(text)).replace(/(이고|하고|이랑|랑|이며|에다가?|그리고)\s+(?=온라인|이\s?러닝|e\s?-?\s?러닝|사이버|비대면|인강|원격|무크|mooc)/gi, '$1, '); // '수요일 공강이고 온라인 교양 두 개'
     // '전공선택이랑 교양 하나씩 넣어줘'는 두 부탁으로 나눔
     text = text.replace(/전선(?=\s|이|은|을|도|\d|$)/g, '전공선택').replace(/(전공\s?선택|전공\s?필수|균필|교양)\s*(?:과목)?\s*(?:이랑|랑|하고|과|와)\s+((?:전공\s?선택|전공\s?필수|균필|교양)\S*)\s+([^,.]+)$/, '$1 $3, $2 $3')
-      .replace(/((?:짜|주|비우|빼|넣|담|채우|하|쉬|싫)고)\s+(?=전공|교양|균필|필수|나머지|남은|들어야|꼭)/g, '$1, ').replace(/전공(\s?선택)?\s*말고\s+(?=교양|균필)/g, '').replace(/꿀강(의)?/g, '꿀교양');
+      .replace(/((?:짜|주|비우|빼|넣|담|채우|하|쉬|싫)고)\s+(?=전공|교양|균필|필수|나머지|남은|들어야|꼭)/g, '$1, ').replace(/전공(\s?선택)?\s*말고\s+(?=교양|균필)/g, '').replace(/꿀강(의)?/g, '꿀교양').replace(/공강(에|에다|이고|이랑)\s+(?=\S.*(넣|담|추가))/g, '공강, ');
     if (!/전공|교양|균필|온라인/.test(text)) text = text.replace(/(최대한|가능한\s?한?)\s*많이\s*(넣|담|들|채)[^\s,.]*/g, '꽉 채워줘');
     const hold = list => list.forEach(id => { drop(c.ban, id); put(c.lock, id); put(add, id); });
     text = text.replace(/(이|가)?\s*아니면\s*(안\s*(돼|되)|싫)\S*/g, '만 듣고 싶어').replace(/없으면\s*(안\s*(돼|되)|싫)\S*/g, '꼭 넣어줘').replace(/(오전|아침|오후|저녁)\s*[,·/]\s*(?=오전|아침|오후|저녁)/g, '$1이랑 ');
@@ -88,6 +114,11 @@
         found.push(x);
         part = part.replace(new RegExp([...name].map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s·.,()]*'), 'i'), ' ');
       }
+      for (let k = 0, x; k < 4 && (x = nick(part, courses, { need, picks, grade, no: NO.test(part), redo: /재수강|재이수|다시\s?(듣|들)/.test(part) })); k++) {
+        if (x.list.length > 1) { vague.push({ said: x.said, ids: x.list.map(c => c.id), no: NO.test(part) }); part = x.rest; continue; }
+        if (!found.includes(x.list[0])) found.push(x.list[0]); part = x.rest || ' ';
+      }
+      if (!found.length && vague.length && !daysIn(part).length && !TIME.test(part)) { hits++; continue; }
       const spare = /우주\s?공강|공강\s?시간|(빈|비는|뜨는)\s?시간|시간.{0,3}(뜨|비는)/.test(part), noFree = !spare && /공강.{0,8}(싫|필요\s?없|별로|없이|없애|안\s)|공강\s?말(고|$)/.test(part);
       const no = NO.test(part), undo = UNDO.test(part) || noFree;
       // '재수강하고 싶어'는 무엇을 다시 들을 수 있는지 묻는 말, '자료구조 재수강할래'는 바로 담는 말
@@ -133,7 +164,7 @@
         const list = kind ? need.filter(id => courses.find(x => x.id === id)?.type === kind) : need, lookup = ASK.test(part) && !/넣|담|확정|고정|추가|채워/.test(part);
         if (no && !ADD.test(part)) { list.forEach(id => { put(c.ban, id); drop(c.lock, id); drop(c.must, id); }); hits++; continue; }
         hits++; must = !kind;
-        if (lookup) ask = 'need'; else if (!list.length) none = 'need'; else { hold(list); plain++; if (/짜\s?줘|만들어/.test(part)) { go = true; plain--; } }
+        if (lookup) ask = 'need'; else if (!list.length) none = kind || 'need'; else { hold(list); plain++; if (/짜\s?줘|만들어/.test(part)) { go = true; plain--; } }
         continue;
       }
       // '전공 넣어줘': 아직 안 담은 전공필수가 있으면 그것부터, 없으면 전공선택
@@ -299,6 +330,7 @@
       else if (lateIn) { ok(); if (undo) {} else if (/싫|별로/.test(part)) lean('am'); else ease(); if (/오후/.test(part)) tide(part.replace(/오전|아침/g, ''), []); }
       else if (earlyIn) { ok(); undo ? c.start = null : no ? ease() : lean('am'); }
       else if (clock) { if (tide(part, [])) ok(); }
+      if (/꽉\s*채/.test(part)) c.target = null; // 전에 줄여 말한 학점보다 나중에 한 말을 따름
       if (/짜\s?줘|만들어|채워|추천|골라|알아서|시작|다시/.test(part)) { ok(); go = true; }
       if (!hit && /넣|담|확정|고정|추가|이대로|저장/.test(part) && !no) { // '두 과목 확정해줘', '이대로 확정'
         // 모르는 이름이 섞여 있으면 짐작해서 담지 않음
@@ -308,7 +340,7 @@
       }
       hit ? hits++ : reason || miss.push(part);
     }
-    return { cond: c, hits, miss, reset, go, ask, none, add, from, web, rest, plus, major, core, must, save, retake, only: (add.length > 0 || web > 0 || rest > 0 || !!(major && !major.ask)) && plain === hits && !go };
+    return { cond: c, hits, miss, reset, go, ask, none, add, from, web, rest, plus, major, core, must, vague, save, retake, only: (add.length > 0 || web > 0 || rest > 0 || !!(major && !major.ask)) && plain === hits && !go };
   }
 
   /* 지금 걸린 조건을 사람 말로. key로 하나씩 지울 수 있음 */
