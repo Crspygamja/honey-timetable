@@ -3,7 +3,7 @@
   const DAYS = ['월', '화', '수', '목', '금'];
   const blank = () => ({
     off: [], busy: [], start: null, end: null, lunch: false, days: null, prefer: null, pack: null, // 요일과 시간. pack: tight(빈 시간 없이) | loose(연강 없이)
-    team: null, work: null, exam: null, near: false, target: null, lib: null, online: null, // 수업 방식과 학점. online: 온라인 교양 수(0은 제외)
+    team: null, work: null, exam: null, near: false, target: null, lib: null, elect: null, online: null, // 수업 방식과 학점. online: 온라인 교양 수(0은 제외)
     must: [], ban: [], full: [], noProf: [], except: [], lock: [], open: [], again: [], // 과목. again: 재수강할 과목, lock: 직접 담은 과목, open: 다른 학과 분반도 괜찮은 과목('*'는 전부)
   });
   const clone = c => ({ ...blank(), ...JSON.parse(JSON.stringify(c || {})) });
@@ -57,11 +57,15 @@
 
   // cond를 바꾸지 않고 새 조건을 돌려줌. miss: 알아듣지 못한 말
   // req: 지금 권하는 전공필수, hints: 윤곽으로 보이는 과목 (id). add: 바로 담을 과목, only: 담는 말만 했는지, ask: 전공필수가 뭔지 물었는지
-  function understand(text, cond, { courses, picks = [], req = [], hints = [] }) {
+  function understand(text, cond, { courses, picks = [], req = [], need = req, hints = [] }) { // need: 전공기초와 교양필수까지, 지금 들어야 하는 과목 모두
     const c = clone(cond), miss = [], names = [...courses].sort((a, b) => b.name.length - a.name.length), bare = x => tight(x.name.replace(/\(.*?\)/g, '').replace(/^K-MOOC:/i, '')) || tight(x.name); // '졸업작품(P/NP)'은 '졸업작품'으로도 알아들음
     const profs = [...new Set(courses.filter(x => !x.other).flatMap(x => x.sections.map(s => s.prof)).filter(p => p.length > 1))];
-    let hits = 0, web = 0, rest = 0, plus = 0, core = '', save = false, reset = false, go = false, ask = false, plain = 0, none = false, retake = ''; const add = [], from = {}; // from: 콕 집어 말한 개설 학과
+    let hits = 0, web = 0, rest = 0, plus = 0, major = null, core = '', save = false, reset = false, go = false, ask = false, plain = 0, none = false, must = false, retake = ''; const add = [], from = {}; // from: 콕 집어 말한 개설 학과
     text = digits(String(text)).replace(/(이고|하고|이랑|랑|이며|에다가?|그리고)\s+(?=온라인|이\s?러닝|e\s?-?\s?러닝|사이버|비대면|인강|원격|무크|mooc)/gi, '$1, '); // '수요일 공강이고 온라인 교양 두 개'
+    // '전공선택이랑 교양 하나씩 넣어줘'는 두 부탁으로 나눔
+    text = text.replace(/전선(?=\s|이|은|을|도|\d|$)/g, '전공선택').replace(/(전공\s?선택|전공\s?필수|균필|교양)\s*(?:과목)?\s*(?:이랑|랑|하고|과|와)\s+((?:전공\s?선택|전공\s?필수|균필|교양)\S*)\s+([^,.]+)$/, '$1 $3, $2 $3')
+      .replace(/((?:짜|주|비우|빼|넣|담|채우|하|쉬|싫)고)\s+(?=전공|교양|균필|필수|나머지|남은|들어야|꼭)/g, '$1, ').replace(/전공(\s?선택)?\s*말고\s+(?=교양|균필)/g, '').replace(/꿀강(의)?/g, '꿀교양');
+    if (!/전공|교양|균필|온라인/.test(text)) text = text.replace(/(최대한|가능한\s?한?)\s*많이\s*(넣|담|들|채)[^\s,.]*/g, '꽉 채워줘');
     const hold = list => list.forEach(id => { drop(c.ban, id); put(c.lock, id); put(add, id); });
     text = text.replace(/(이|가)?\s*아니면\s*(안\s*(돼|되)|싫)\S*/g, '만 듣고 싶어').replace(/없으면\s*(안\s*(돼|되)|싫)\S*/g, '꼭 넣어줘').replace(/(오전|아침|오후|저녁)\s*[,·/]\s*(?=오전|아침|오후|저녁)/g, '$1이랑 ');
     const queue = String(text).split(SPLIT).map(x => (x || '').trim()), reasons = new Set();
@@ -123,6 +127,21 @@
         }
       }
 
+      // '들어야 하는 거 다 넣어줘', '필수 다 넣어줘', '전공기초 넣어줘': 이름 대신 들어야 하는 과목 전체를 가리키는 말
+      const kind = part.match(/전공\s?기초|교양\s?필수/)?.[0].replace(/\s/g, ''), due = !kind && !/전공|전필|교양/.test(part) && /들어야\s*(만\s*)?(하는|되는|될|할|돼는)|필수(인|는|를|만|부터|도|로|\s|$)|필수\s?(과목|수업)|필요한\s*(거|것|걸|과목|수업|강의)/.test(part);
+      if ((due || kind) && !undo) {
+        const list = kind ? need.filter(id => courses.find(x => x.id === id)?.type === kind) : need, lookup = ASK.test(part) && !/넣|담|확정|고정|추가|채워/.test(part);
+        if (no && !ADD.test(part)) { list.forEach(id => { put(c.ban, id); drop(c.lock, id); drop(c.must, id); }); hits++; continue; }
+        hits++; must = !kind;
+        if (lookup) ask = 'need'; else if (!list.length) none = 'need'; else { hold(list); plain++; if (/짜\s?줘|만들어/.test(part)) { go = true; plain--; } }
+        continue;
+      }
+      // '전공 넣어줘': 아직 안 담은 전공필수가 있으면 그것부터, 없으면 전공선택
+      if (/전공(?!\s?(만|기초|필수|선택))/.test(part) && !no && !undo && !/교양|위주|많이|최대한|\d|하나|둘|셋|한\s?(개|과목)|두\s?(개|과목)|세\s?(개|과목)|더/.test(part) && (/넣|담|추천|추가|채워|골라/.test(part) || ASK.test(part))) {
+        const left = req.filter(id => !courses.find(x => x.id === id)?.sections.some(s => picks.includes(s.id))), every = /다\s|모두|전부/.test(part), look = ASK.test(part) && !/넣|담|추가|채워/.test(part);
+        hits++; if (look) { major = { ask: true }; continue; }
+        plain++; if (left.length) hold(left); if (!left.length || every) major = { n: every ? Infinity : 1, credits: 0, total: false }; continue;
+      }
       // '전공필수 두 개 확정해줘': 이름을 몰라도 권하는 전공필수를 가리키는 말로 이해함
       const group = /전공\s?필수|전필|필수\s?(과목|수업|전공)/.test(part), these = /윤곽|실루엣|점선|(그|이|저)거|(그|이|저)\s?(과목|두|둘)|(두|둘|\d)\s?(개|과목)|둘\s?다|모두|전부|다\s/.test(part);
       const n = part.match(/(하나|둘|셋)/) || part.match(/(\d|한|두|세|네)\s*(?:개|과목)/), size = n ? +n[1] || COUNT[n[1]] : Infinity;
@@ -131,6 +150,18 @@
         if (LATER.test(part) || (no && !ADD.test(part))) { req.forEach(id => { put(c.ban, id); drop(c.lock, id); drop(c.must, id); }); if (!req.length) none = true; }
         else if (ASK.test(part) && !/넣|담|확정|고정|추가/.test(part)) { ask = true; }
         else { req.length ? hold(req.slice(0, size)) : none = true; plain++; if (/짜\s?줘|만들어|나머지/.test(part)) { go = true; plain--; } }
+        continue;
+      }
+      // 전공선택: '전공선택 3과목만 담아줘', '전공선택 추가', '전공 하나 더'
+      if (/전공\s?선택/.test(part) || /전공(\s?과목)?(을|를)?\s*(위주|많이|최대한)/.test(part) || (/전공(?!\s?(만|기초|필수))/.test(part) && !no && /더|추가|\d\s*(개|과목|학점)|(한|두|세|네)\s*(개|과목)|하나|둘|셋/.test(part) && ADD.test(part + (/더/.test(part) ? '추가' : '')))) {
+        hits++; const credits = +(part.match(/(\d{1,2})\s*학점/)?.[1] || 0), have = courses.filter(x => x.type === '전공선택' && x.sections.some(s => picks.includes(s.id))), free = () => have.forEach(x => { drop(c.lock, x.id); drop(c.must, x.id); });
+        const act = /넣|담|추가|더|채우|채워|골라|추천|들을|듣고|신청|할래/.test(part), make = /짜\s?줘|만들어|짜줄/.test(part);
+        if (undo) c.elect = null;
+        else if (no) { c.elect = size === Infinity ? 0 : Math.max(0, have.length - size); free(); }
+        else if (make && (size < Infinity || credits)) { c.elect = size < Infinity ? size : Math.max(1, Math.round(credits / 3)); go = true; }
+        else if (/전공(\s?선택)?(\s?과목)?(을|를)?\s*(위주|많이|최대한)/.test(part)) { c.elect = null; c.lib = 1; if (make) go = true; }
+        else if (act || size < Infinity || credits) { major = { n: size < Infinity ? size : credits ? Infinity : /채우|채워|모두|전부/.test(part) ? Infinity : 1, credits, total: /만(\s|$)/.test(part) && size < Infinity && !/더|추가/.test(part) }; plain++; if (make) go = true; }
+        else major = { ask: true };
         continue;
       }
       // 온라인 교양: '온라인 교양 넣어줘', '이러닝 두 개', '온라인은 싫어'
@@ -209,6 +240,7 @@
 
       const week = part.match(/(?:주|일주일에)\s*(\d|이틀|사흘)\s*일?/) || part.match(/(\d|이틀|사흘|하루)\s*일?(?:에|로|만)?\s*(?:만\s*)?(?:몰아|(?:학교|등교|가고|갈래|나가))/), free = part.match(/공강\D{0,4}?(\d|하루|이틀|사흘|하나|둘)/) || part.match(/(하루|이틀|사흘)\D{0,5}(?:공강|쉬|쉴)/);
       if (spare) { ok(); c.pack = undo ? null : no && !/공강\s*(시간)?\s*(있|좋|많)/.test(part.replace(/우주/, '')) || /싫|없|줄|적/.test(part) ? 'tight' : 'loose'; }
+      else if (/몰아|몰아서|모아/.test(part) && /수업|강의|시간표|시간/.test(part) && !days.length) { ok(); c.pack = undo ? null : no ? 'loose' : 'tight'; }
       else if (/연강|연달아|연속(으로|된|\s)|붙여|붙어/.test(part) && !found.length) { ok(); c.pack = undo ? null : no ? 'loose' : 'tight'; }
       else if (/쉬는\s?시간/.test(part)) { ok(); c.pack = undo || /없/.test(part) ? null : 'loose'; }
       else if (week && !days.length) { ok(); const n = +week[1] || COUNT[week[1]]; c.days = undo ? null : Math.max(1, Math.min(5, n - (/싫|힘들|많|부담|무리/.test(part) ? 1 : 0))); }
@@ -276,7 +308,7 @@
       }
       hit ? hits++ : reason || miss.push(part);
     }
-    return { cond: c, hits, miss, reset, go, ask, none, add, from, web, rest, plus, core, save, retake, only: (add.length > 0 || web > 0 || rest > 0) && plain === hits && !go };
+    return { cond: c, hits, miss, reset, go, ask, none, add, from, web, rest, plus, major, core, must, save, retake, only: (add.length > 0 || web > 0 || rest > 0 || !!(major && !major.ask)) && plain === hits && !go };
   }
 
   /* 지금 걸린 조건을 사람 말로. key로 하나씩 지울 수 있음 */
@@ -298,6 +330,7 @@
     if (c.exam) add('exam', c.exam === 'low' ? '시험 비중 낮게' : '시험 위주');
     if (c.near) add('near', '강의실 가깝게');
     if (c.target) add('target', `${c.target}학점`);
+    if (c.elect !== null) add('elect', c.elect ? `전공선택 ${c.elect}개` : '전공선택 없이');
     if (c.online !== null) add('online', c.online ? `온라인 교양 ${c.online}개` : '온라인 제외');
     if (c.lib !== null) add('lib', c.lib ? `교양 ${c.lib}개` : '교양 없이');
     for (const [k, tail] of [['must', '꼭 넣기'], ['ban', '빼기'], ['except', '조건 예외']]) c[k].forEach(id => find(id) && !(k === 'must' && c.again.includes(id)) && add(`${k}:${id}`, `${find(id).name} ${tail}`));
@@ -327,6 +360,7 @@
     if (raw.target >= 1 && raw.target <= 30) c.target = Math.round(raw.target);
     if (raw.days >= 1 && raw.days <= 5) c.days = Math.round(raw.days);
     if (raw.lib >= 0 && raw.lib <= 9 && raw.lib !== null) c.lib = Math.round(raw.lib);
+    if (raw.elect >= 0 && raw.elect <= 7 && raw.elect !== null) c.elect = Math.round(raw.elect);
     if (raw.online >= 0 && raw.online <= 5 && raw.online !== null) c.online = Math.round(raw.online);
     list(raw.must).map(id).filter(Boolean).forEach(x => { drop(c.ban, x); put(c.must, x); });
     list(raw.ban).map(id).filter(Boolean).forEach(x => { drop(c.must, x); drop(c.lock, x); put(c.ban, x); });
@@ -385,6 +419,7 @@
         if (cost(course) && s.credits + cost(course) > (vital ? limit : target)) continue;
         if (req(course) && !vital && full(s)) continue;
         if (course.type === '교양' && !vital && lib !== null && s.lib >= lib) continue;
+        if (course.type === '전공선택' && !vital && c.elect != null && s.picks.filter(p => p.course.type === '전공선택').length >= c.elect) continue;
         if (course.type === '전공선택' && !vital && s.major + course.credit > elect) continue;
         if (!vital && course.groups?.some(g => s.picks.filter(p => p.course.groups?.includes(g)).length >= (room[g] ?? 1))) continue;
         if (s.picks.some(p => p.course.code && p.course.code === course.code)) continue; // 다른 학과에서 여는 같은 과목

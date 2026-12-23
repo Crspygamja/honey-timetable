@@ -540,6 +540,9 @@
     const hold = [...c.must, ...c.lock, ...needed().map(n => n.id)].filter(id => cur.some(x => x.course.id === id)); // 필수와 직접 고른 과목은 그대로 있어야 함
     const go = (name, title, change, fine = () => true) => {
       const cond = { ...P.clone(c), ...change };
+      // 일괄신청 과목은 옮길 수 없으니, 새로 권하는 요일이나 시간에 걸리면 권하지 않음
+      const only = { ...P.blank(), off: cond.off.filter(d => !c.off.includes(d)), start: cond.start === c.start ? null : cond.start, end: cond.end === c.end ? null : cond.end, lunch: cond.lunch && !c.lunch };
+      if (fixed().some(x => P.blocked(x, { ...x.course, batch: false }, only, true))) return false;
       const p = build(cond).plans.find(p => !seen.some(k => same(k, p.picks.map(x => x.id))) && p.credits >= sum - 2 && hold.every(id => p.picks.some(x => x.course.id === id)) && p.picks.every(x => !P.blocked(x, x.course, cond, true)) && fine(p.picks));
       if (p) { const ids = p.picks.map(x => x.id), hosts = p.picks.filter(x => x.host); seen.push(ids); cond.open = cond.open.filter(id => id === '*' || c.open.includes(id) || hosts.some(x => x.course.id === id)); out.push({ name, title: typeof title === 'function' ? title(hosts) : title, cond, ids }); } return !!p;
     };
@@ -660,6 +663,9 @@
   }
   // 짠 결과를 말로 설명. 못 넣은 필수 과목은 이유와 타협안을 함께 보여줌
   function report(r, lead) {
+    // 옮길 수 없는 일괄신청 과목이 말한 조건에 걸리면 지킨 것처럼 말하지 않음
+    const stuck = fixed().map(x => [x, P.blocked(x, { ...x.course, batch: false }, s.cond, true)]).filter(([, by]) => by && by !== '마감');
+    if (stuck.length) lead = `${lead} 다만 ${josa(names(stuck.map(([x]) => x.course)), '은', '는')} 학교가 일괄신청한 과목이라 ‘${[...new Set(stuck.map(([, by]) => by))].join(', ')}’에 걸려도 그대로 있어요.`;
     const best = r.plans[0], team = best.picks.filter(x => x.team && s.cond.team === 'avoid'), out = [about(best.picks.map(x => sections.get(x.id)))], acts = [];
     const need = needed().filter(c => !s.cond.ban.includes(c.id)), inn = need.filter(c => best.picks.some(x => x.course.id === c.id));
     const free = best.picks.filter(x => x.course.free), g = degree(), major = inn.filter(c => c.type === '전공필수'), web = best.picks.filter(x => x.online && x.course.type === '교양');
@@ -709,7 +715,7 @@
   // 이름으로 부를 수 있는 다른 학과 과목. 우리 과목과 이름이 같거나 너무 짧은 이름은 뺌
   let farOf = null, farList = [];
   const far = () => { if (farOf !== advice()) { farOf = advice(); const seen = new Set([...courses.map(c => key(c.name)), ...doneKeys()]); farList = others.filter(c => { const k = key(c.name); return k.length > 3 && !seen.has(k) && seen.add(k); }); } return farList; };
-  const context = () => { const h = hints.map(x => x.course), need = needed().filter(c => c.type === '전공필수'); const old = [...taken()].filter(([id, t]) => !t.fail).map(([id]) => byId(id)); return { courses: [...widen(open(), ['*']).filter(c => !old.some(o => o.id === c.id)), ...widen(old, ['*']).map(c => ({ ...c, taken: true })), ...far().filter(c => !old.includes(c))], picks: [...s.picks], hints: h.map(c => c.id), req: [...new Set([...h.filter(c => c.type === '전공필수'), ...need])].map(c => c.id) }; };
+  const context = () => { const h = hints.map(x => x.course), need = needed().filter(c => c.type === '전공필수'); const old = [...taken()].filter(([id, t]) => !t.fail).map(([id]) => byId(id)); return { courses: [...widen(open(), ['*']).filter(c => !old.some(o => o.id === c.id)), ...widen(old, ['*']).map(c => ({ ...c, taken: true })), ...far().filter(c => !old.includes(c))], picks: [...s.picks], hints: h.map(c => c.id), req: [...new Set([...h.filter(c => c.type === '전공필수'), ...need])].map(c => c.id), need: needed().filter(c => !s.cond.ban.includes(c.id)).map(c => c.id) }; };
   // 이름을 말한 과목만 지금 시간표에 더함. 자리가 없으면 null을 돌려주고 전체를 다시 짬
   function put(ids, picks, web = 0, dept = {}) {
     const cur = picks.map(id => sections.get(id)).filter(x => !dept[x.course.id]), had = [], added = [], before = hints;
@@ -787,7 +793,9 @@
     const more = o.rest && topUp({ cond: P.clone(s.cond), rest: o.rest, plus: o.plus, only: true, add: [], web: 0, core: '' }, now()); if (more) return speak(`${o.text} ${more[0].replace('담은 과목은 그대로 두고 ', '')}`, more[1], [...o.lines, ...more[2]]);
     speak(o.text, [], [about(list), ...o.lines]);
   }
-  const aboutReq = ctx => {
+  const aboutReq = (ctx, what) => {
+    if (what === 'need' && ctx.need.length) { const list = ctx.need.map(byId), inn = list.filter(c => ctx.picks.some(id => sections.get(id)?.course.id === c.id)); return `이번 학기에 들어야 하는 과목은 ${josa(names(list), '이에요', '예요')}. ${inn.length === list.length ? '모두 시간표에 있어요.' : '“들어야 하는 거 다 넣어줘”라고 하면 바로 넣어드려요.'}`; }
+    if (what === 'need') return '이번 학기에 꼭 들어야 하는 필수 과목은 없어요.';
     const g = degree(), list = ctx.req.map(byId);
     if (program.track) return `${josa(s.dept, '은', '는')} 아직 전공이 정해지지 않아서 전공필수가 없어요.`;
     if (!g.left.req) return `졸업에 필요한 전공필수 ${g.goal.req}학점을 이미 다 채웠어요.`;
@@ -847,7 +855,7 @@
       else { cond.again.push(id); s.asked = true; }
     }
     if (r.retake === 'ask') { notes.push('재수강할 과목도 골라보세요.'); acts.push(...againActs()); }
-    const next = { ...r, cond, add, from, only: r.only && (add.length > 0 || r.web > 0 || r.rest > 0) };
+    const next = { ...r, cond, add, from, only: r.only && (add.length > 0 || r.web > 0 || r.rest > 0 || !!r.major) };
     if (notes.length && !add.length && r.hits === 1) { if (s.picks.join() !== from.picks.join()) fill(from.picks.map(id => sections.get(id)), null); return { reply: [notes[0], acts, notes.slice(1)] }; }
     return { r: { ...next, from: r.from }, from, notes, acts };
   }
@@ -865,7 +873,41 @@
     told(`${names(ids.map(byId))} 재수강할래요`); speak(...apply({ cond, hits: 1, miss: [], add: ids, from: {}, web: 0, rest: 0, core: '', retake: 'add', only: true }, from));
   }
   // 해석한 결과를 시간표에 반영하고 설명할 말을 돌려줌. from: 말하기 전의 조건과 시간표
+  // 전공선택을 더함. 학점이 모자라면 직접 고르지 않은 교양을 빼고 자리를 만듦
+  function addMajor(r, from, note) {
+    const m = r.major;
+    if (m.ask) {
+      const list = advice().open.filter(c => c.type === '전공선택' && !c.solo && !from.picks.some(id => sections.get(id).course.id === c.id)).sort((a, b) => (b.grade === s.grade) - (a.grade === s.grade)); if (s.picks.join() !== from.picks.join()) fill(from.picks.map(id => sections.get(id)), null);
+      return list.length ? [`이번 학기에 들을 수 있는 전공선택은 ${list.length}과목이에요.`, [{ do: 'say:전공선택 하나 넣어줘', label: '하나 골라서 넣기' }], [...list.slice(0, 6).map(c => `${c.name} · ${c.credit}학점${c.grade && c.grade !== s.grade ? ` · ${c.grade}학년 과목` : ''}`), ...(list.length > 6 ? ['‘직접 고르기’에서 모두 볼 수 있어요. 과목 이름을 말해도 바로 담아드려요.'] : [])]] : ['이번 학기에 들을 수 있는 전공선택이 없어요.', []];
+    }
+    const plain = r.only && !r.add.length && !r.web && !r.rest, before = plain ? null : carry({ ...r, major: null, go: true, only: r.only && r.add.length + r.web + r.rest > 0 }, from, note);
+    if (before?.[1]?.[0]?.do.startsWith('choose:')) return before;
+    if (plain) { s.cond = P.clone(r.cond); s.built = from.built; }
+    let cur = pin(plain ? from.picks : s.picks).map(id => sections.get(id)); const old = cur, have = cur.filter(x => x.course.type === '전공선택'), n = m.total ? m.n - have.length : m.n, sum = creditOf(cur);
+    const back = (text, lines) => { if (plain) { s.cond = from.cond; fill(old, null); } drawTalk(); return [before ? `${before[0]} ${text}` : text, before?.[1] || [], [...lines, ...(before?.[2] || [])]]; };
+    if (n <= 0) return back(`전공선택은 이미 ${have.length}과목이 있어요.`, [names(have.map(x => x.course)), '더 넣고 싶으면 “전공선택 하나 더 넣어줘”라고 말해주세요.']);
+    const find = base => K.major({ solve: P.solve, meet: P.meet, tip: advice(), picks: base, cond: s.cond, grade: s.grade, n, limit: m.credits ? Math.min(s.limit, creditOf(base) + m.credits) : s.limit, shy: hints.filter(h => !base.some(x => x.course.id === h.course.id)) }).map(x => sections.get(x.id));
+    const worth = l => m.credits ? creditOf(l) : l.length, goal = m.credits || n; let more = find(cur); const cut = [];
+    while (goal !== Infinity && worth(more) < goal) { // 한 과목씩 빼보며 가장 많이 들어가는 쪽을 고름
+      const tries = cur.filter(x => x.course.type === '교양' && !x.course.batch && !s.cond.lock.includes(x.course.id) && !s.cond.must.includes(x.course.id)).map(x => { const base = cur.filter(y => y !== x); return { x, base, more: find(base) }; }).sort((a, b) => worth(b.more) - worth(a.more) || !!a.x.course.balance - !!b.x.course.balance);
+      if (!tries.length || worth(tries[0].more) <= worth(more)) break;
+      cut.push(tries[0].x); cur = tries[0].base; more = tries[0].more;
+    }
+    if (!more.length) return back(sum >= s.limit ? `이미 ${sum}학점이라 더 넣을 자리가 없어요.` : '지금 시간표와 조건에 맞는 전공선택을 찾지 못했어요.', [sum >= s.limit ? '담은 과목을 하나 빼면 넣을 수 있어요.' : '공강이나 시간 조건을 하나 풀면 넣을 수 있는 과목이 늘어나요.']);
+    const all = [...cur, ...more], now = creditOf(all), c = s.cond; more.forEach(x => { if (!c.lock.includes(x.course.id)) c.lock.push(x.course.id); });
+    if (c.elect !== null && c.elect < have.length + more.length) c.elect = null; if (c.lib !== null) c.lib = all.filter(x => x.course.type === '교양').length;
+    c.target = now > rule.base || (c.target && c.target < now) ? now : c.target; s.tipped = true; if (!plain) s.built = true;
+    fill(all, origin()); drawTalk();
+    return [`${before ? `${before[0]} ` : note ? `${note} ` : ''}전공선택 ${more.length}과목을 ${before ? '더 ' : ''}담았어요.`, before?.[1] || [], [!sum ? `지금 ${now}학점이에요.` : sum === now ? `학점은 그대로 ${now}학점이에요.` : `${sum}학점에서 ${now}학점이 됐어요.`, ...more.map(x => `${x.course.name} · ${x.course.credit}학점${x.course.grade && x.course.grade !== s.grade ? ` · ${x.course.grade}학년 과목` : ''} · ${slot(x)}`), ...(cut.length ? [`자리를 만들려고 교양 ${josa(names(cut.map(x => x.course)), '을', '를')} 뺐어요.`] : []), ...(goal !== Infinity && worth(more) < goal ? [`조건에 맞는 전공선택은 ${more.length}과목까지만 들어가요.`] : []), ...(before?.[2] || []).slice(1).filter(l => /못 넣|미룰|졸업/.test(l))]];
+  }
+  // '들어야 하는 거'에는 아직 남은 균필도 있을 수 있어 함께 알려줌
   function carry(r, from, note) {
+    const out = take(r, from, note), core = r.must && s.grade > 1 && !r.rest ? coreNow() : null;
+    if (!core?.left || out[1]?.some(a => a.do.startsWith('choose:'))) return out;
+    return [out[0], [...(out[1] || []), { do: 'say:균필 채워줘', label: '균필도 채우기' }], [...(out[2] || []).filter(l => !/^균필은/.test(l)), `균필도 ${core.left}개 영역이 남았어요.`]];
+  }
+  function take(r, from, note) {
+    if (r.major) return addMajor(r, from, note);
     if (r.rest) return topUp(r, from, note);
     if (r.core === 'ask' && r.hits === 1 && !r.add.length) { if (s.picks.join() !== from.picks.join()) fill(from.picks.map(id => sections.get(id)), null); const [text, ...rest] = coreTalk(); return [note || text, ...rest]; }
     const next = P.clone(r.cond), over = next.target > s.limit; if (over) next.target = s.limit;
@@ -873,10 +915,10 @@
     if (r.reset) { s.built = false; from = { ...from, picks: [] }; }
     s.cond = next;
     if (r.reset && JSON.stringify(next) === JSON.stringify(P.blank())) { blocksOut(); return ['다 비웠어요. 다시 말해주세요.', []]; }
-    if ((r.ask || r.none) && !r.add.length && same && !r.go) { if (s.picks.join() !== from.picks.join()) fill(from.picks.map(id => sections.get(id)), null); return [note || aboutReq(from.ctx), []]; }
+    if ((r.ask || r.none) && !r.add.length && same && !r.go) { if (s.picks.join() !== from.picks.join()) fill(from.picks.map(id => sections.get(id)), null); return [note || aboutReq(from.ctx, r.ask || r.none), []]; }
     const done = r.only && put(r.add, from.picks, r.web, r.from); if (done) return done;
     const clashing = decide(r, next, from); if (clashing) return clashing;
-    const lead = [note || leadOf(from.cond, next), over ? `신청 가능한 학점이 ${s.limit}학점이라 거기까지만 채웠어요.` : '', r.none ? aboutReq(from.ctx) : '', r.core === 'ask' ? coreTalk()[0] : '', r.miss.length ? `‘${r.miss.join(', ')}’라는 말은 못 알아들어서 뺐어요.` : ''];
+    const lead = [note || leadOf(from.cond, next), over ? `신청 가능한 학점이 ${s.limit}학점이라 거기까지만 채웠어요.` : '', r.none ? aboutReq(from.ctx, r.none) : '', r.core === 'ask' ? coreTalk()[0] : '', r.miss.length ? `‘${r.miss.join(', ')}’라는 말은 못 알아들어서 뺐어요.` : ''];
     return make(lead.filter(Boolean).join(' '), true);
   }
   const blocksOut = () => { s.picks.forEach(id => blocks(id).forEach(M.vanish)); s.picks = []; waiting.clear(); turn++; save(); drawGrid(); drawList(); drawTalk(); };
@@ -906,7 +948,7 @@
     if (!extra) return [r, ''];
     const add = [...new Set([...r.add, ...extra.add])], cond = extra.cond; add.forEach(id => { cond.ban = cond.ban.filter(x => x !== id); if (!cond.lock.includes(id)) cond.lock.push(id); });
     const changed = JSON.stringify(cond) !== JSON.stringify(r.cond), other = JSON.stringify({ ...cond, lock: 0, must: 0, ban: 0 }) !== JSON.stringify({ ...from.cond, lock: 0, must: 0, ban: 0 });
-    return [{ ...r, cond, add, only: (add.length > 0 || r.web > 0 || r.rest > 0) && !other && !r.go, hits: r.hits + changed, miss: [] }, extra.reply];
+    return [{ ...r, cond, add, only: (add.length > 0 || r.web > 0 || r.rest > 0 || !!r.major) && !other && !r.go, hits: r.hits + changed, miss: [] }, extra.reply];
   }
   // 해석기가 못 알아들은 말만 Claude에게 물어봄 (claude.ai 안에서 열렸을 때만 가능)
   let claude = null;
@@ -916,7 +958,7 @@
     asking = true; $('log').insertAdjacentHTML('beforeend', '<div class="it think"><i></i><i></i><i></i></div>'); $('log').scrollTop = $('log').scrollHeight;
     try {
       const raw = await claude.json(`대학생이 원하는 시간표를 말했습니다. 조건을 JSON 객체 하나로만 답하세요. 말에 나온 항목만 넣고, 나머지 키는 빼세요.
-키: off(쉬는 요일 번호 배열, 월=0..금=4), busy([{days:[번호],from:분,to:분}], 자정부터 분), start(이 시각부터, 분), end(이 시각 전에 끝, 분), lunch(true), days(등교 일수), prefer("am"|"pm"), team("avoid"|"want"), work("low"|"high"), exam("low"|"high"), near(true), target(학점), lib(교양 개수), online(온라인 교양 개수, 온라인을 원하지 않으면 0), add(지금 시간표에 담거나 확정할 과목명 배열), ban(뺄 과목명 배열), reply(무엇을 했는지 한국어 한 문장, 60자 이내).
+키: off(쉬는 요일 번호 배열, 월=0..금=4), busy([{days:[번호],from:분,to:분}], 자정부터 분), start(이 시각부터, 분), end(이 시각 전에 끝, 분), lunch(true), days(등교 일수), prefer("am"|"pm"), team("avoid"|"want"), work("low"|"high"), exam("low"|"high"), near(true), target(학점), lib(교양 개수), elect(전공선택 개수), online(온라인 교양 개수, 온라인을 원하지 않으면 0), add(지금 시간표에 담거나 확정할 과목명 배열), ban(뺄 과목명 배열), reply(무엇을 했는지 한국어 한 문장, 60자 이내).
 규칙: 과목명이나 추가 정보를 되묻지 마세요. '전공필수', '이거', '두 과목'처럼 이름 없이 말하면 아래 상황에서 찾아 add나 ban에 과목명을 넣으세요. 질문이면 아래 상황만 근거로 reply에 답하세요. 상황에 없는 내용은 지어내지 말고 아직 할 수 없다고 하세요. 과제와 시험 비율 자료는 없고, 팀플은 PBL 강의 표시만 있습니다.
 [상황] ${s.dept} ${s.grade}학년, ${term}, 최대 ${s.limit}학점
 이번 학기에 권하는 전공필수: ${names(ctx.req.map(byId)) || '없음'}
@@ -939,11 +981,11 @@
     $('preview').textContent = t.trim().length < 2 ? '' : [...r.add.map(id => `${byId(id).name} 담기`), ...P.describe(r.cond, byId).map(x => x.label).filter(x => !old.includes(x) && !/꼭 넣기$/.test(x))].join(' · ');
   };
   const caption = () => { const t = `${heard} ${part}`.trim(); $('hear').classList.toggle('idle', !t); $('hear').firstChild.textContent = t || '듣고 있어요. 편하게 말하세요'; };
-  const keyOf = r => JSON.stringify([r.cond, r.add, String(r.rest), r.plus, r.web, r.reset, r.ask, r.none, r.core, r.retake]);
+  const keyOf = r => JSON.stringify([r.cond, r.add, String(r.rest), r.plus, r.major, r.web, r.reset, r.ask, r.none, r.core, r.retake]);
   function react() { // 같은 뜻이 잠깐 유지되면 반영. 말이 이어지며 뜻이 바뀌면 말하기 전 상태에서 다시 계산함
     from ??= now(); if (asking || picksOne(`${heard} ${part}`) >= 0) return;
     const r = { ...P.understand(P.settled(`${heard} ${part}`.trim()), from.cond, from.ctx), text: `${heard} ${part}` }, k = keyOf(r);
-    if (!r.hits || r.reset || r.ask || (r.core === 'ask' && r.hits === 1) || (/ask|no/.test(r.retake) && r.hits === 1) || bareSave(r) || k === did) { clearTimeout(soon); soonKey = ''; return; }
+    if (!r.hits || r.reset || r.ask || (r.major?.ask && r.hits === 1) || (r.core === 'ask' && r.hits === 1) || (/ask|no/.test(r.retake) && r.hits === 1) || bareSave(r) || k === did) { clearTimeout(soon); soonKey = ''; return; }
     if (k === soonKey) return;
     clearTimeout(soon); soonKey = k;
     soon = setTimeout(() => { soonKey = ''; did = k; said = apply({ ...r, miss: [] }, from); }, 180);

@@ -138,11 +138,11 @@
       const { open, needed, balance, degree } = tip, wanted = new Set([...cond.must, ...cond.lock]), room = { ...tip.room };
       const online = cond.online || 0, more = Math.max(cond.lib ?? 0, online);
       if (more > balance) for (const c of open) (c.groups || []).forEach(g => { if (c.balance && (g === '균형교양' || tip.room[g] !== 0)) room[g] = more; });
-      const pool = [...open.filter(c => wanted.has(c.id) || needed.includes(c) || (!c.solo && ((/^전공(선택|기초)$/.test(c.type) && (c.grade === grade || (done && c.type === '전공선택' && c.grade < grade))) || (c.maybe && grade === 1) || (c.type === '교양' && ((online && c.sections.some(x => x.online)) || (cond.lib === null ? c.balance && balance : cond.lib > 0)))))), ...extra];
+      const pool = [...open.filter(c => wanted.has(c.id) || needed.includes(c) || (!c.solo && ((/^전공(선택|기초)$/.test(c.type) && (c.grade === grade || (cond.elect && c.type === '전공선택') || (done && c.type === '전공선택' && c.grade < grade))) || (c.maybe && grade === 1) || (c.type === '교양' && ((online && c.sections.some(x => x.online)) || (cond.lib === null ? c.balance && balance : cond.lib > 0)))))), ...extra];
       const lib = Math.max(online, cond.lib ?? Math.min(2, balance)), core = needed.filter(c => !c.free).reduce((a, c) => a + c.credit, 0);
       const run = x => solve({ courses: pool, need, want: needed.map(c => c.id).filter(id => !need.includes(id)), cap: degree.left.req, grade, cond, target, limit, keep, room, ...x });
-      const mixed = run({ lib, elect: Math.max(0, target - lib * 3 - core) }); if (mixed.plans[0].credits >= target - 1) return mixed;
-      const full = run({ lib: Math.max(online, cond.lib ?? Math.min(3, balance)) }); return full.plans[0].credits > mixed.plans[0].credits ? full : mixed;
+      const mixed = run({ lib, elect: Math.max(0, target - lib * 3 - core) }); if (mixed.plans[0].credits >= target - 1 && !cond.elect) return mixed;
+      const full = run({ lib: Math.max(online, cond.lib ?? Math.min(3, balance)) }); return full.plans[0].credits > mixed.plans[0].credits || cond.elect ? full : mixed;
     }
     // 지금 시간표에 그대로 더할 온라인 교양 n과목. 아직 안 채운 균형교양 영역, 3학점, 본교 강의 순으로 고름
     function online({ tip, picks, cond, n, meet }) {
@@ -172,7 +172,14 @@
       }
       return beam[0].out;
     }
-    return { online, fill, depts, program, view, now, isTrack, advise, auto };
+    // 지금 시간표에 전공선택을 n과목(또는 credits학점) 더함. 이번 학년 과목을 먼저, shy(점선으로 잡아둔 과목)와 안 겹치는 분반을 먼저 고름
+    function major({ solve, meet, tip, picks, cond, grade, n, limit, shy = [] }) {
+      const have = picks.filter(x => x.course.type === '전공선택').length, all = tip.open.filter(c => c.type === '전공선택' && !c.solo && !c.taken && !cond.ban.includes(c.id));
+      const run = pool => solve({ courses: pool, fixed: picks, cond: { ...cond, must: [], lock: [], elect: n === Infinity ? null : have + n }, target: limit, limit, grade }).plans[0].picks.slice(picks.length);
+      const calm = run(all.map(c => ({ ...c, sections: c.sections.filter(x => !shy.some(h => meet(h, x))) })).filter(c => c.sections.length)); if (calm.length >= n) return calm;
+      const wide = run(all); return wide.length > calm.length ? wide : calm;
+    }
+    return { online, fill, major, depts, program, view, now, isTrack, advise, auto };
   }
   const api = { make, fits, readNote, stem, canon };
   if (typeof module !== 'undefined') module.exports = api; else window.Catalog = api;
