@@ -344,3 +344,4 @@ body:has(#profile:not([hidden])) .bar>div{max-width:1248px}
 .way b{font-weight:600}.way ol{display:flex;flex-wrap:wrap;gap:8px 0;margin:0;padding:0;list-style:none;color:var(--muted)}
 .way li{display:flex;align-items:center}.way li+li::before{content:"";width:7px;height:7px;margin:0 14px 0 10px;border:solid var(--muted);border-width:1.5px 1.5px 0 0;transform:rotate(45deg);opacity:.6}
 .way li:last-child{font-weight:600;color:var(--link)}
+.aiwho{margin:8px 4px 0;color:var(--muted);font-size:13px;line-height:1.4}
