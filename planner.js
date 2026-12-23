@@ -81,16 +81,44 @@
     return /싫|빼|없|않|쉬|쉴|비워|싶|좋|줘|주세|갈래|가고|들을|할래|할게|넣|담|확정|고정|추가|있어|있거|돼|안\s|못|말고|공강|마감|부탁|만들|해요|하자/.test(text.slice(cut)) ? text : text.slice(0, cut);
   };
 
+  // 두루뭉술한 말 → 뜻이 분명한 말. 문장 전체가 그 말일 때만 바꿈
+  const PUT = '(?:으로|로)?\\s*(?:좀\\s*)?(?:넣어|담아|추가해|채워|짜|골라|해|만들어)?\\s*(?:줘|주라|줘요|주세요|줄래)?', LOOSE = [
+    ['들어야 하는 거 뭐야', '(?:나는?\\s*|난\\s*|이번\\s*(?:학기)?에?\\s*|졸업\\s*하려면\\s*|졸업까지\\s*)*(?:뭐|뭘|무슨\\s*과목을?|어떤\\s*거를?|뭐뭐)\\s*(?:들어야|들으면|들어야만|신청해야)\\s*(?:돼|되|하|해|될까|할까|하지|되지|하나|되나|좋을까|좋아)?(?:요|나요|지|냐|니)?'],
+    ['들어야 하는 거 다 넣어줘', '(?:아직\\s*)?안\\s*(?:들은|들었던)\\s*(?:거|것|과목|필수)(?:들)?(?:을|를)?\\s*(?:다|전부|모두)?' + PUT],
+    ['알아서 짜줘', '(?:아무\\s*거나|아무렇게나|좋은\\s*(?:거|걸|것|과목)|괜찮은\\s*(?:거|걸|것)|니\\s*맘대로|네\\s*맘대로|맘대로|마음대로|적당히|적당하게)' + PUT],
+    ['알아서 짜줘', '(?:부탁해|맡길게|해|해봐|해\\s?줘|해\\s?주세요|시작해|시작)(?:요)?'],
+    ['학점 줄여줘', '(?:조금만|적게|덜|적당히만|가볍게)\\s*(?:듣|들을|들었|넣)\\S*(?:\\s*(?:싶\\S*|좋겠\\S*|거야|래))?'],
+    ['학점 줄여줘', '(?:안\\s*)?(?:빡세지|빡빡하지|힘들지)\\s*않게' + PUT], ['학점 줄여줘', '(?:널널|널럴|여유\\s?롭|여유\\s?있|느긋|가볍|헐렁)(?:하게|게|한\\s*걸로|한\\s*시간표|하게\\s*듣고\\s*싶어)' + PUT],
+    ['꽉 채워줘', '(?:최대한\\s*|가능한\\s*)?(?:많이|꽉꽉?|풀로|빡세게|최대로)\\s*(?:듣|들을|들었|넣|채)?\\S*(?:\\s*(?:싶\\S*|좋겠\\S*|거야|래|줘))?'], ['꽉 채워줘', '학점\\s*(?:좀\\s*)?(?:늘려|올려|더\\s*채워)\\s*(?:줘|주세요)?'],
+    ['학교 적게 갈래', '(?:학교\\s*)?(?:덜|적게|조금만)\\s*(?:가고|나가고)\\s*싶\\S*'], ['학교 적게 갈래', '학교\\s*(?:가기|나가기)\\s*(?:싫|귀찮)\\S*'],
+    ['나머지는 교양으로 채워줘', '교양(?:을|만)?\\s*(?:많이|위주로|최대한\\s*많이|만)' + PUT], ['교양 하나 넣어줘', '교양\\s*(?:아무\\s*거나|아무거나\\s*하나)' + PUT],
+    ['온라인 교양 하나 넣어줘', '집에서\\s*(?:듣는|들을\\s*수\\s*있는)\\s*(?:거|걸|것|수업|과목|강의)(?:를|을)?\\s*(?:하나)?' + PUT], ['교양 하나 더 넣어줘', '(?:과목\\s*)?(?:하나|한\\s*(?:개|과목))?\\s*더' + PUT],
+  ].map(([to, re]) => [to, new RegExp(`^(?:음+|어+|아+|그냥|그럼|일단|제발|그러면)?\\s*${re}\\s*$`)]);
+  const loose = t => { const x = String(t).trim().replace(/[?.!~ㅋㅎㅠㅜ]+$/g, '').trim(); return LOOSE.find(([, re]) => x.length > 1 && re.test(x))?.[0] || t; };
+
+  // '금요일에 균필 넣어줘', '오프라인 교양', '화요일 오후에 전공선택': 더할 과목이 있어야 할 자리. 없으면 null
+  function spot(part) {
+    if (/공강|쉬|쉴|비워|비우|말고|빼|싫/.test(part)) return null;
+    const days = daysIn(part), face = /오프라인/.test(part), half = part.match(/오전|아침|오후|저녁/)?.[0], hour = part.match(/(?:(오전|오후|저녁)\s*)?(\d{1,2})\s*시\s*(이후|부터|넘어|뒤|이전|전|까지)?/);
+    let from = null, to = null;
+    if (hour) { let h = +hour[2]; if (h < 9 && hour[1] !== '오전') h += 12; const m = h * 60; if (/이전|전|까지/.test(hour[3] || '')) to = m; else { from = m; if (!hour[3]) to = m + 60; } }
+    else if (half) { if (/오전|아침/.test(half)) to = 720; else from = half === '저녁' ? 1020 : 720; }
+    return days.length || face || ((from || to) && /에|수업|과목/.test(part)) ? { days, from, to, once: !!hour && !hour[3] } : null;
+  }
+  // x가 말한 자리에 맞는 분반인지. 온라인은 요일이 없으니 맞지 않음
+  const fits = (x, w) => !w || (x.times.length > 0 && !x.online && x.times.every(t => (!w.days.length || w.days.includes(t.day)) && (w.once ? t.from >= w.from && t.from < w.to : (!w.from || t.from >= w.from) && (!w.to || t.to <= w.to))));
+
   // cond를 바꾸지 않고 새 조건을 돌려줌. miss: 알아듣지 못한 말
   // req: 지금 권하는 전공필수, hints: 윤곽으로 보이는 과목 (id). add: 바로 담을 과목, only: 담는 말만 했는지, ask: 전공필수가 뭔지 물었는지
   function understand(text, cond, { courses, picks = [], req = [], need = req, hints = [], grade = 0 }) { // need: 전공기초와 교양필수까지, 지금 들어야 하는 과목 모두
     const c = clone(cond), miss = [], names = [...courses].sort((a, b) => b.name.length - a.name.length), bare = x => tight(x.name.replace(/\(.*?\)/g, '').replace(/^K-MOOC:/i, '')) || tight(x.name); // '졸업작품(P/NP)'은 '졸업작품'으로도 알아들음
     const profs = [...new Set(courses.filter(x => !x.other).flatMap(x => x.sections.map(s => s.prof)).filter(p => p.length > 1))];
-    let hits = 0, web = 0, rest = 0, plus = 0, major = null, core = '', save = false, reset = false, go = false, ask = false, plain = 0, none = false, must = false, retake = ''; const vague = []; const add = [], from = {}; // from: 콕 집어 말한 개설 학과
-    text = digits(String(text)).replace(/(이고|하고|이랑|랑|이며|에다가?|그리고)\s+(?=온라인|이\s?러닝|e\s?-?\s?러닝|사이버|비대면|인강|원격|무크|mooc)/gi, '$1, '); // '수요일 공강이고 온라인 교양 두 개'
+    let hits = 0, web = 0, rest = 0, plus = 0, major = null, core = '', save = false, reset = false, go = false, ask = false, plain = 0, none = false, must = false, retake = ''; const vague = []; let where = null; const add = [], from = {}; // from: 콕 집어 말한 개설 학과
+    text = digits(String(loose(text))).replace(/(이고|하고|이랑|랑|이며|에다가?|그리고)\s+(?=온라인|이\s?러닝|e\s?-?\s?러닝|사이버|비대면|인강|원격|무크|mooc)/gi, '$1, '); // '수요일 공강이고 온라인 교양 두 개'
     // '전공선택이랑 교양 하나씩 넣어줘'는 두 부탁으로 나눔
     text = text.replace(/전선(?=\s|이|은|을|도|\d|$)/g, '전공선택').replace(/(전공\s?선택|전공\s?필수|균필|교양)\s*(?:과목)?\s*(?:이랑|랑|하고|과|와)\s+((?:전공\s?선택|전공\s?필수|균필|교양)\S*)\s+([^,.]+)$/, '$1 $3, $2 $3')
       .replace(/((?:짜|주|비우|빼|넣|담|채우|하|쉬|싫)고)\s+(?=전공|교양|균필|필수|나머지|남은|들어야|꼭)/g, '$1, ').replace(/전공(\s?선택)?\s*말고\s+(?=교양|균필)/g, '').replace(/꿀강(의)?/g, '꿀교양').replace(/공강(에|에다|이고|이랑)\s+(?=\S.*(넣|담|추가))/g, '공강, ');
+    text = text.replace(/(온라인|이\s?러닝|비대면)\s*(말고|빼고|아닌|이?\s*아니고|대신)\s*(오프라인|대면)?(으로|로)?/g, '오프라인 ').replace(/(?<!비)대면(으로|로)?(?=\s|수업|강의)|현장\s?강의/g, '오프라인 ').replace(/오프라인\s*오프라인/g, '오프라인');
     if (!/전공|교양|균필|온라인/.test(text)) text = text.replace(/(최대한|가능한\s?한?)\s*많이\s*(넣|담|들|채)[^\s,.]*/g, '꽉 채워줘');
     const hold = list => list.forEach(id => { drop(c.ban, id); put(c.lock, id); put(add, id); });
     text = text.replace(/(이|가)?\s*아니면\s*(안\s*(돼|되)|싫)\S*/g, '만 듣고 싶어').replace(/없으면\s*(안\s*(돼|되)|싫)\S*/g, '꼭 넣어줘').replace(/(오전|아침|오후|저녁)\s*[,·/]\s*(?=오전|아침|오후|저녁)/g, '$1이랑 ');
@@ -154,6 +182,7 @@
         if (act && !make && !undo && !NO.test(part.replace(/필요\s?(없|한)\S*/g, ''))) {
           const n = part.match(/(하나|둘|셋)/) || part.match(/(\d|한|두|세)\s*(?:개|과목|영역)/);
           core = 'add'; rest = n ? +n[1] || COUNT[n[1]] : /채우|채워|추천|골라|알아서|모두|전부|다\s/.test(part) ? Infinity : 1;
+          where = spot(part); if (where) c.off = c.off.filter(d => !where.days.includes(d));
           if (!/전공|전필/.test(part)) { hits++; plain++; continue; }
         }
       }
@@ -191,7 +220,7 @@
         else if (no) { c.elect = size === Infinity ? 0 : Math.max(0, have.length - size); free(); }
         else if (make && (size < Infinity || credits)) { c.elect = size < Infinity ? size : Math.max(1, Math.round(credits / 3)); go = true; }
         else if (/전공(\s?선택)?(\s?과목)?(을|를)?\s*(위주|많이|최대한)/.test(part)) { c.elect = null; c.lib = 1; if (make) go = true; }
-        else if (act || size < Infinity || credits) { major = { n: size < Infinity ? size : credits ? Infinity : /채우|채워|모두|전부/.test(part) ? Infinity : 1, credits, total: /만(\s|$)/.test(part) && size < Infinity && !/더|추가/.test(part) }; plain++; if (make) go = true; }
+        else if (act || size < Infinity || credits) { major = { n: size < Infinity ? size : credits ? Infinity : /채우|채워|모두|전부/.test(part) ? Infinity : 1, credits, total: /만(\s|$)/.test(part) && size < Infinity && !/더|추가/.test(part) }; where = spot(part); if (where) c.off = c.off.filter(d => !where.days.includes(d)); plain++; if (make) go = true; }
         else major = { ask: true };
         continue;
       }
@@ -258,9 +287,11 @@
       else if (meal && !at.length && !(days.length && !undo)) { ok(); c.lunch = !(undo || /안\s?먹|굶|거르|걸러|건너/.test(part)); }
       // '나머지는 교양으로 채워줘', '교양 하나 더': 지금 시간표는 두고 교양만 더함. rest: 더할 과목 수(Infinity는 남은 학점만큼)
       const left = /나머지|남은|부족|모자/.test(part), fillup = /채우|채워|추천|골라|알아서/.test(part), extra = /더|또|추가|넣|담/.test(part);
-      if (!no && !undo && !/짜\s?줘|만들어/.test(part) && (/교양/.test(part) ? left || fillup || (extra && picks.length) : left && (fillup || extra)) && !/교양\D{0,6}?\d+\s*개만/.test(part)) {
+      if (!no && !undo && !/짜\s?줘|만들어/.test(part) && (/교양/.test(part) ? left || fillup || (extra && (picks.length || spot(part))) : left && (fillup || extra)) && !/교양\D{0,6}?\d+\s*개만/.test(part)) {
         const n = part.replace(/\d+\s*학점/, '').match(/(하나|둘|셋|한|두|세|\d)\s*(?:개|과목)?(?=\s|만|더|$|정도|를|을)/), num = n ? +n[1] || COUNT[n[1]] : 0;
-        if (!num || picks.length) {
+        const at0 = /교양/.test(part) ? spot(part) : null;
+        if (!num || picks.length || at0) {
+          if (at0) { where = at0; c.off = c.off.filter(d => !at0.days.includes(d)); if (c.lib !== null) c.lib = null; rest = num || (left || /채우|채워/.test(part) ? Infinity : 1); hits++; plain++; continue; }
           const most = part.match(/(\d{1,2})\s*학점/); if (most) c.target = Math.max(1, +most[1]);
           if (c.lib !== null) c.lib = null;
           if (!days.length && !at.length) tide(part, []); rest = num && !left ? num : /교양/.test(part) && !left && !fillup ? 1 : Infinity; hits++; plain++; continue;
@@ -340,7 +371,7 @@
       }
       hit ? hits++ : reason || miss.push(part);
     }
-    return { cond: c, hits, miss, reset, go, ask, none, add, from, web, rest, plus, major, core, must, vague, save, retake, only: (add.length > 0 || web > 0 || rest > 0 || !!(major && !major.ask)) && plain === hits && !go };
+    return { cond: c, hits, miss, reset, go, ask, none, add, from, web, rest, plus, major, where, core, must, vague, save, retake, only: (add.length > 0 || web > 0 || rest > 0 || !!(major && !major.ask)) && plain === hits && !go };
   }
 
   /* 지금 걸린 조건을 사람 말로. key로 하나씩 지울 수 있음 */
@@ -488,6 +519,6 @@
     return { plans, problems };
   }
 
-  const api = { blank, clone, settled, understand, describe, forget, merge, solve, blocked, meet, lean };
+  const api = { blank, clone, settled, understand, describe, forget, merge, solve, blocked, meet, lean, fits };
   if (typeof module !== 'undefined') module.exports = api; else window.Planner = api;
 }

@@ -156,13 +156,13 @@
       return out;
     }
     // 지금 시간표는 그대로 두고 빈 학점을 교양으로 채움. 학점을 먼저 맞추고, 안 채운 균형교양 영역과 이미 학교에 가는 요일을 고름
-    function fill({ tip, picks, cond, gap, n = Infinity, core = false, avoid = [], meet, blocked, lean = () => 0 }) {
+    function fill({ tip, picks, cond, gap, n = Infinity, core = false, avoid = [], ok = () => true, meet, blocked, lean = () => 0 }) {
       const days = list => new Set(list.flatMap(x => x.times.map(t => t.day))), clean = { ...cond, lib: null }, start = days(picks), had = picks.map(x => x.course);
       const wall = c => c.balance ? `균형 ${c.area}` : c.code[0] === '5' ? '사이버' : c.code, used = new Set(had.map(wall)), codes = new Set(had.map(c => c.code)), owe = Math.max(0, tip.balance - had.filter(c => c.balance && !cond.again?.includes(c.id)).length); if (core) n = Math.min(n, owe); // core: 아직 필요한 균필만
       const list = tip.open.filter(c => c.type === '교양' && (!core || c.balance) && !c.free && c.credit && c.credit <= gap && !codes.has(c.code) && !used.has(wall(c)) && !cond.ban.includes(c.id) && !(c.balance && tip.room[c.area] === 0)).sort((a, b) => b.credit - a.credit || !!b.balance - !!a.balance);
       let beam = [{ out: [], sum: 0, score: 0, owe }];
       for (const c of list) {
-        const next = [], spots = c.sections.filter(x => !x.loose && !blocked(x, c, clean, false) && !picks.some(p => meet(p, x)));
+        const next = [], spots = c.sections.filter(x => !x.loose && ok(x) && !blocked(x, c, clean, false) && !picks.some(p => meet(p, x)));
         for (const s of beam) if (s.out.length < n && s.sum + c.credit <= gap && !s.out.some(o => wall(o.course) === wall(c))) for (const x of spots) {
           if (s.out.some(o => meet(o, x))) continue;
           const all = days([...picks, ...s.out, x]), was = days([...picks, ...s.out]); if (cond.days && all.size > Math.max(cond.days, start.size)) continue;
@@ -173,8 +173,8 @@
       return beam[0].out;
     }
     // 지금 시간표에 전공선택을 n과목(또는 credits학점) 더함. 이번 학년 과목을 먼저, shy(점선으로 잡아둔 과목)와 안 겹치는 분반을 먼저 고름
-    function major({ solve, meet, tip, picks, cond, grade, n, limit, shy = [] }) {
-      const have = picks.filter(x => x.course.type === '전공선택').length, all = tip.open.filter(c => c.type === '전공선택' && !c.solo && !c.taken && !cond.ban.includes(c.id));
+    function major({ solve, meet, tip, picks, cond, grade, n, limit, shy = [], ok = () => true }) {
+      const have = picks.filter(x => x.course.type === '전공선택').length, all = tip.open.filter(c => c.type === '전공선택' && !c.solo && !c.taken && !cond.ban.includes(c.id)).map(c => ({ ...c, sections: c.sections.filter(ok) })).filter(c => c.sections.length);
       const run = pool => solve({ courses: pool, fixed: picks, cond: { ...cond, must: [], lock: [], elect: n === Infinity ? null : have + n }, target: limit, limit, grade }).plans[0].picks.slice(picks.length);
       const calm = run(all.map(c => ({ ...c, sections: c.sections.filter(x => !shy.some(h => meet(h, x))) })).filter(c => c.sections.length)); if (calm.length >= n) return calm;
       const wide = run(all); return wide.length > calm.length ? wide : calm;
